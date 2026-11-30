@@ -1,66 +1,154 @@
-# CLAUDE.md
+# Agent guide for Infrahub Exporter
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file gives coding agents the commands, structure and rules of this repository. `CLAUDE.md`
+imports it, so Claude Code and other agents read the same content.
 
-## Project Overview
+## Project overview
 
-Infrahub Exporter is a Python microservice that bridges Infrahub (infrastructure management platform) with monitoring systems. It provides:
-- Prometheus metrics export via `/metrics` endpoint
-- Dynamic service discovery for Prometheus via `/sd/{query_name}` endpoints
-- OpenTelemetry (OTLP) metrics export via gRPC
+A monitoring team uses Infrahub Exporter to make the data in Infrahub available to its
+monitoring system. The exporter is a Python service that reads from Infrahub and provides:
 
-## Development Commands
+- Prometheus metrics at the `/metrics` endpoint.
+- Prometheus HTTP service discovery at one `/sd/{query_name}` endpoint per discovery query.
+- OpenTelemetry (OTLP) metrics, sent over gRPC to a collector.
+
+The exporter only reads from Infrahub. It never changes data.
+
+## Rules that apply to every change
+
+`dev/constitution.md` holds the principles of the project. Read it before planning a change.
+In short:
+
+1. The exporter only reads from Infrahub: no mutation, and no change to a node or a branch.
+2. A scrape gets an answer when Infrahub does not respond. A failure is never returned as an
+   empty list of target groups.
+3. Metric names, labels, endpoint paths and the service discovery format are a contract with
+   the operator's monitoring configuration. A change to them is a breaking change.
+4. The configuration is validated by Pydantic models when the exporter starts.
+5. Every function has type annotations. Exceptions are specific.
+6. Each change in behavior comes with a unit test. Tests that need Infrahub carry the
+   `integration` marker.
+7. The API token never appears in the repository, a log, a response or a metric.
+8. Make the smallest change that works, in the existing four modules.
+
+## Development commands
+
+The project uses [uv](https://docs.astral.sh/uv/) for dependencies and environments.
 
 ```bash
-# Install dependencies
-poetry install --no-interaction
+# Install the dependencies for development
+uv sync --group dev
 
 # Run the exporter
-poetry run python infrahub_exporter/main.py --config config.yml
+uv run python -m infrahub_exporter.main --config examples/config.yml
 
-# Format code
-invoke format
+# Format the code
+uv run ruff format .
 
-# Run all linters (yamllint, ruff, mypy)
-invoke lint
+# Check the code and the formatting, as the continuous integration workflow does
+uv run ruff check .
+uv run ruff format --check --diff
 
-# Run individual linters
-invoke lint-ruff
-invoke lint-mypy
-invoke lint-yaml
+# Run the unit tests (no network, no Docker)
+uv run pytest -q
 
-# Build documentation
-invoke docs  # requires npm install in docs/
+# Run the integration tests (Docker required)
+uv run --group integration pytest tests/integration -m integration
+
+# Check the YAML files
+yamllint -s .
+
+# Build the documentation site (run `npm install` in docs/ first)
+cd docs && npm run build
 ```
+
+Run the Ruff checks and the unit tests before each commit.
+
+`tasks.py` defines Invoke tasks (`format`, `lint`, `lint-ruff`, `lint-mypy`, `lint-yaml`,
+`docs`). Invoke, mypy and yamllint are not in a dependency group of `pyproject.toml`, so
+`uv run invoke ...` does not work after `uv sync` alone. The continuous integration workflow
+installs yamllint and Invoke with pip, and does not run mypy.
 
 ## Architecture
 
-The codebase follows an async event-driven pattern with four core modules:
+The code is asynchronous and has four modules in `infrahub_exporter/`:
 
-- **main.py**: Entry point and FastAPI HTTP server (`Server` class). Orchestrates startup, registers routes, handles graceful shutdown.
-- **config.py**: Pydantic models for YAML configuration. Root model is `SidecarSettings`. Supports env var overrides via `INFRAHUB_SIDECAR_*` prefix.
-- **metrics_exporter.py**: `MetricsExporter` implements Prometheus `Collector` interface. Runs background polling loop, stores metrics in `_store` dict, exports to both Prometheus (scrape) and OTLP (push).
-- **service_discovery.py**: `ServiceDiscoveryManager` executes GraphQL queries against Infrahub, transforms results to Prometheus SD JSON format with per-query TTL caching.
-
-### Data Flow
-
-1. YAML config loaded via `SidecarSettings.load(path)` with Pydantic validation
-2. `InfrahubClient` (from infrahub-sdk) connects to Infrahub server
-3. `MetricsExporter` polls Infrahub on configured interval, stores metrics
-4. HTTP server exposes health (`/`), metrics (`/metrics`), and service discovery (`/sd/*`) endpoints
+- `main.py`: the entry point and the FastAPI HTTP server (`Server` class). It loads the
+  configuration, registers the routes and stops the service cleanly.
+- `config.py`: the Pydantic models for the YAML configuration. The root model is
+  `SidecarSettings`.
+- `metrics_exporter.py`: `MetricsExporter` implements the Prometheus `Collector` interface. A
+  background loop polls Infrahub and stores the result in `_store`. A scrape reads `_store`;
+  the OTLP gauges read the same data.
+- `service_discovery.py`: `ServiceDiscoveryManager` runs the GraphQL query of each discovery
+  query and converts the result to Prometheus target groups. It refreshes a discovery query at
+  most once per refresh interval and keeps the last good target groups for when a refresh
+  fails.
 
 ## Configuration
 
-Configuration is YAML-based (see `examples/config.yml`). Key sections:
-- `infrahub`: Server address, API token, branch
-- `exporters`: Enable/configure Prometheus and OTLP exporters
-- `service_discovery`: GraphQL queries for dynamic target discovery
-- `metrics`: Node kinds to collect with optional filters
+The configuration is a YAML file. `examples/config.yml` is the reference example. Sections:
 
-## Python Version
+- `infrahub`: server address, API token and branch.
+- `exporters`: the Prometheus and OTLP exporters, each with an `enabled` key.
+- `service_discovery`: the discovery queries, each a GraphQL query file with its target field,
+  label mappings and refresh interval.
+- `metrics`: the node kinds to collect, each with optional filters and included fields.
 
-Targets Python 3.10-3.12 (see `pyproject.toml`).
+An `INFRAHUB_SIDECAR_*` environment variable sets a top-level setting, such as
+`INFRAHUB_SIDECAR_LISTEN_PORT`, when the YAML file does not set it. A value in the YAML file
+takes precedence.
 
-## Type Checking
+## Python version and typing
 
-The project uses strict mypy settings with `disallow_untyped_defs = true`. All functions must have type annotations.
+- The package supports Python 3.10 to 3.13 (`requires-python` in `pyproject.toml`). The
+  continuous integration workflow runs on Python 3.12.
+- The mypy settings are strict: `disallow_untyped_defs = true`. Every function needs type
+  annotations.
+- Use `str | None`, not `Optional[str]`.
+- Log with the `infrahub-sidecar` logger of the standard `logging` module. Do not use `print`.
+
+## Documentation
+
+- Update `docs/docs/` in the same change when an operator can observe the change: a
+  configuration key, an endpoint, a metric, a label or a command-line option.
+- `docs/` is public. The `sync-docs.yml` workflow copies it to `opsmill/infrahub-docs`.
+- Vale checks `docs/` with the styles in `.vale/styles`.
+- Developer documentation goes under `dev/`, which is not published. See `dev/README.md`.
+
+## Specification workflow
+
+New features follow the Spec Kit workflow with the OpsMill extension. `dev/README.md` lists the
+commands and the installed versions.
+
+- Specifications live in `dev/specs/`, one directory per specification. `specs` is a symbolic
+  link to it.
+- `/speckit-specify`, `/speckit-plan`, `/speckit-tasks` and `/speckit-implement` are the main
+  steps. `/speckit-opsmill-prep`, `/speckit-opsmill-implement` and `/speckit-opsmill-auto` each
+  run several steps with a single command.
+- `/speckit-opsmill-extract` copies the lasting content of a finished specification into
+  `dev/adr/`, `dev/knowledge/` and `dev/guidelines/`, then moves the specification directory to
+  `dev/specs/archive/`.
+- `/speckit-specify` creates a feature branch first. Start a specification from a clean
+  working tree.
+- Automatic commits by the Spec Kit `git` extension are turned off in
+  `.specify/extensions/git/git-config.yml`. The `/speckit-opsmill-*` commands commit each phase
+  with `/speckit-checkpoint-commit`.
+- Do not edit files under `.specify/` or `.agents/skills/speckit-*` by hand. Upgrade them with
+  the `specify` command-line tool.
+
+## Git and pull requests
+
+- Do not force-push a shared branch.
+- Keep a commit small and about one subject. Write the subject in the imperative.
+- An agent identifies itself in the commit message with a `Co-Authored-By` line.
+- The pull request body states the problem, the solution, and each change that an operator can
+  observe.
+
+## Agent files
+
+`AGENTS.md` is the single source for agent instructions. `CLAUDE.md` imports it with
+`@AGENTS.md` and adds only the block between the `SPECKIT` markers. Spec Kit replaces that
+block with a pointer to the current `plan.md` after `/speckit-specify` and `/speckit-plan`, so
+do not write other instructions inside it. `.claude/skills`,
+`.claude/commands` and `.claude/rules` are symbolic links to the directories in `.agents/`.

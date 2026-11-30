@@ -214,3 +214,11 @@ Icon[]
 Network Trash Folder
 Temporary Items
 .apdisk
+
+# Spec Kit download cache for extensions and presets
+.specify/**/.cache/
+# Spec Kit pointer to the feature in progress, one per checkout
+.specify/feature.json
+# Claude Code worktrees and scheduled-task lock, one per checkout
+.claude/worktrees/
+.claude/scheduled_tasks.lock
