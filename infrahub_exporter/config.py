@@ -2,7 +2,7 @@ import os
 import yaml
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -19,6 +19,24 @@ class MetricsConfig(BaseModel):
     """Configuration for metrics collection."""
 
     kind: list[MetricsKind] = Field(default_factory=list)
+
+    @field_validator("kind")
+    @classmethod
+    def _one_entry_per_kind(cls, kinds: list[MetricsKind]) -> list[MetricsKind]:
+        # Each kind produces one info metric, so a second entry for the same
+        # kind would overwrite the first one's values.
+        seen: set[str] = set()
+        duplicates: list[str] = []
+        for entry in kinds:
+            if entry.kind in seen and entry.kind not in duplicates:
+                duplicates.append(entry.kind)
+            seen.add(entry.kind)
+        if duplicates:
+            raise ValueError(
+                "each kind may appear only once in metrics.kind; "
+                f"duplicated: {', '.join(duplicates)}"
+            )
+        return kinds
 
 
 # --- Infrahub Configuration ---
@@ -42,6 +60,26 @@ class PrometheusConfig(BaseModel):
     metrics_path: str = Field(
         default="/metrics", description="HTTP path for metrics exposure"
     )
+    exporter_metrics: bool = Field(
+        default=False,
+        description=(
+            "Export the time of the last successful poll of each kind and of the "
+            "last successful refresh of each discovery query"
+        ),
+    )
+
+    @field_validator("metrics_path")
+    @classmethod
+    def _metrics_path_is_free(cls, path: str) -> str:
+        # The health check owns "/" and service discovery owns "/sd/".
+        if not path.startswith("/"):
+            raise ValueError(f"metrics_path must start with '/': {path!r}")
+        if path == "/" or path == "/sd" or path.startswith("/sd/"):
+            raise ValueError(
+                f"metrics_path {path!r} is used by the health check or by "
+                "service discovery"
+            )
+        return path
 
 
 class OTLPConfig(BaseModel):

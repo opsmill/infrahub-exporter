@@ -1,17 +1,29 @@
 import asyncio
 import logging
 import argparse
+import signal
 import sys
+from types import FrameType
+from typing import Generator
+
 import uvicorn
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
-from prometheus_client import REGISTRY, generate_latest
+from prometheus_client import (
+    GC_COLLECTOR,
+    PLATFORM_COLLECTOR,
+    PROCESS_COLLECTOR,
+    CollectorRegistry,
+    generate_latest,
+)
+from prometheus_client.core import GaugeMetricFamily
+from prometheus_client.registry import Collector
 
 from infrahub_sdk import Config, InfrahubClient
 
-from .config import ServiceDiscoveryConfig, ServiceDiscoveryQuery, SidecarSettings
-from .service_discovery import ServiceDiscoveryManager
+from .config import ServiceDiscoveryQuery, SidecarSettings
+from .service_discovery import ServiceDiscoveryManager, TargetsUnavailable
 from .metrics_exporter import MetricsExporter
 
 # Setup root logger
@@ -23,83 +35,150 @@ handler.setFormatter(
 logger.addHandler(handler)
 
 
-class Server:
-    """HTTP server for health, metrics, and service-discovery endpoints."""
+def _new_registry() -> CollectorRegistry:
+    """A registry with the same process, platform and GC metrics as the global one."""
+    registry = CollectorRegistry()
+    for collector in (PROCESS_COLLECTOR, PLATFORM_COLLECTOR, GC_COLLECTOR):
+        registry.register(collector)
+    return registry
 
-    def __init__(
-        self,
-        sd_config: ServiceDiscoveryConfig | None,
-        client: InfrahubClient,
-        listen_address: str,
-        listen_port: int,
-    ):
-        self.sd_config = sd_config
-        self.client = client
-        self.listen_address = listen_address
-        self.listen_port = listen_port
-        self.app = FastAPI(title="Infrahub Sidecar")
-        self.sd_manager = (
-            ServiceDiscoveryManager(client) if sd_config and sd_config.enabled else None
+
+class _StatusCollector(Collector):
+    """Prometheus adapter for the optional exporter status metrics.
+
+    These show when the exporter last read Infrahub successfully, which the
+    other metrics hide because they keep serving the last good data.
+    """
+
+    def __init__(self, app: "ExporterApp") -> None:
+        self.app = app
+
+    def collect(self) -> Generator[GaugeMetricFamily, None, None]:
+        poll = GaugeMetricFamily(
+            "infrahub_exporter_poll_last_success_timestamp_seconds",
+            "Unix time of the last successful poll of a kind",
+            labels=["kind"],
         )
+        for kp in self.app.settings.metrics.kind:
+            polled_at = self.app.metrics.last_poll_success(kp.kind)
+            if polled_at is not None:
+                poll.add_metric([kp.kind], polled_at)
+        yield poll
+
+        if self.app.sd_manager:
+            sd = GaugeMetricFamily(
+                "infrahub_exporter_sd_last_success_timestamp_seconds",
+                "Unix time of the last successful refresh of a discovery query",
+                labels=["query"],
+            )
+            for query in self.app.settings.service_discovery.queries:
+                if not query.name:
+                    continue
+                refreshed_at = self.app.sd_manager.last_refresh_success(query.name)
+                if refreshed_at is not None:
+                    sd.add_metric([query.name], refreshed_at)
+            yield sd
+
+
+class ExporterApp:
+    """The exporter: metric polling plus the health, metrics and service discovery endpoints.
+
+    Built from the settings and an Infrahub client. It owns the Prometheus
+    registry that the metrics endpoint reads, so two instances do not share
+    state.
+    """
+
+    def __init__(self, settings: SidecarSettings, client: InfrahubClient):
+        self.settings = settings
+        self.registry = _new_registry()
+        self.metrics = MetricsExporter(client=client, settings=settings)
+        if settings.exporters.prometheus.enabled:
+            self.metrics.register_prometheus(self.registry)
+        self.sd_manager = (
+            ServiceDiscoveryManager(client)
+            if settings.service_discovery.enabled
+            else None
+        )
+        prometheus = settings.exporters.prometheus
+        if prometheus.enabled and prometheus.exporter_metrics:
+            self.registry.register(_StatusCollector(self))
+        self.http = FastAPI(title="Infrahub Sidecar")
         self._setup_routes()
 
-    def _setup_routes(self) -> JSONResponse | None:
-        @self.app.get("/")
+    def _setup_routes(self) -> None:
+        @self.http.get("/")
         async def health() -> PlainTextResponse:
             return PlainTextResponse("OK")
 
-        @self.app.get("/metrics")
+        metrics_path = self.settings.exporters.prometheus.metrics_path
+
+        @self.http.get(metrics_path)
         async def metrics() -> Response:
-            data = generate_latest(REGISTRY)
             return Response(
-                content=data,
+                content=generate_latest(self.registry),
                 media_type="text/plain; version=0.0.4",
             )
 
-        logger.info("Registered metrics endpoint: /metrics")
+        logger.info(f"Registered metrics endpoint: {metrics_path}")
 
-        if self.sd_manager and self.sd_config and self.sd_config.queries:
-            for query in self.sd_config.queries:
+        if self.sd_manager:
+            for query in self.settings.service_discovery.queries:
                 path = f"/sd/{query.name}"
 
-                @self.app.get(path)
+                @self.http.get(path)
                 async def sd_endpoint(
                     req: Request, q: ServiceDiscoveryQuery = query
-                ) -> JSONResponse:
+                ) -> Response:
                     return await self._handle_sd(q)
 
                 logger.info(f"Registered SD endpoint: {path}")
-        return None
 
-    async def _handle_sd(self, query: ServiceDiscoveryQuery) -> JSONResponse:
-        if self.sd_manager:
-            try:
-                targets = await self.sd_manager.get_targets(query)
-                resp = JSONResponse(content=targets)
-                resp.headers["X-Prometheus-Refresh-Interval-Seconds"] = str(
-                    query.refresh_interval_seconds
-                )
-                return resp
-            except Exception as e:
-                logger.error(f"SD '{query.name}' error: {e}")
-                return JSONResponse(content=[], status_code=500)
+    async def _handle_sd(self, query: ServiceDiscoveryQuery) -> Response:
+        if not self.sd_manager:
+            return JSONResponse(content=[], status_code=404)
 
-        return JSONResponse(content=[], status_code=404)
+        try:
+            targets = await self.sd_manager.get_targets(query)
+        except TargetsUnavailable:
+            # Prometheus keeps its current targets when a refresh returns an error.
+            return Response(status_code=503)
 
-    async def start(self) -> None:
+        resp = JSONResponse(content=targets)
+        resp.headers["X-Prometheus-Refresh-Interval-Seconds"] = str(
+            query.refresh_interval_seconds
+        )
+        return resp
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Run until `stop` is set or the HTTP listener exits, then shut down.
+
+        Shutting down stops metric polling and then the HTTP listener, and
+        waits for both to finish.
+        """
+        await self.metrics.start()
         config = uvicorn.Config(
-            app=self.app,
-            host=self.listen_address,
-            port=self.listen_port,
-            log_level=logging.getLevelName(logger.level).lower(),
+            app=self.http,
+            host=self.settings.listen_address,
+            port=self.settings.listen_port,
+            log_level=logging.getLevelName(logger.getEffectiveLevel()).lower(),
         )
         server = uvicorn.Server(config)
-        asyncio.create_task(server.serve())
-        logger.info(f"Server listening on {self.listen_address}:{self.listen_port}")
-
-    async def stop(self) -> None:
-        logger.info("Stopping server...")
-        await asyncio.sleep(0.1)
+        serve_task = asyncio.create_task(server.serve())
+        stop_task = asyncio.create_task(stop.wait())
+        logger.info(
+            f"Server listening on {self.settings.listen_address}:{self.settings.listen_port}"
+        )
+        try:
+            await asyncio.wait(
+                {serve_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            stop_task.cancel()
+            await self.metrics.stop()
+            logger.info("Stopping server...")
+            server.should_exit = True
+            await serve_task
+            logger.info("Server stopped")
 
 
 async def main() -> None:
@@ -136,31 +215,21 @@ async def main() -> None:
         ),
     )
 
-    # Start metrics exporter
-    metrics_exporter = MetricsExporter(client=client, settings=cfg)
-    await metrics_exporter.start()
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
 
-    # Start HTTP server for metrics & service discovery
-    server = Server(
-        sd_config=cfg.service_discovery,
-        client=client,
-        listen_address=cfg.listen_address,
-        listen_port=cfg.listen_port,
-    )
-    await server.start()
+    def request_stop(signum: int, frame: FrameType | None) -> None:
+        logger.info(f"{signal.Signals(signum).name} received, shutting down")
+        loop.call_soon_threadsafe(stop.set)
 
-    try:
-        while True:
-            await asyncio.sleep(1)
-    except (KeyboardInterrupt, SystemExit):
-        logger.info("Shutdown signal received")
-    finally:
-        await metrics_exporter.stop()
-        await server.stop()
+    # uvicorn replaces these handlers while it serves, then restores them and
+    # raises the signal again after it stops, so `request_stop` still runs.
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, request_stop)
+
+    app = ExporterApp(settings=cfg, client=client)
+    await app.run(stop)
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        pass
+    asyncio.run(main())

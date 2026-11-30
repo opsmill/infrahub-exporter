@@ -1,0 +1,18 @@
+query ExporterPrometheusSD($name: String!) {
+  ExporterDiscovery(name__value: $name) {
+    edges {
+      node {
+        id
+        devices {
+          edges {
+            node {
+              id
+              name { value }
+              address { value }
+            }
+          }
+        }
+      }
+    }
+  }
+}

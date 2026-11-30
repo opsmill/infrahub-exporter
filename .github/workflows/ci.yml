@@ -53,6 +53,29 @@ jobs:
         run: "uv run ruff check ."
       - name: "Linting: ruff format"
         run: "uv run ruff format --check --diff"
+      - name: Run unit tests
+        run: uv run pytest -q
+
+  python-integration:
+    if: needs.files-changed.outputs.python == 'true'
+    needs: ["files-changed", "python-lint"]
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 25
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@v4"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: uv sync --frozen --group integration
+      - name: Run Infrahub integration tests
+        run: uv run --group integration pytest tests/integration -m integration
 
   yaml-lint:
     if: needs.files-changed.outputs.yaml == 'true'

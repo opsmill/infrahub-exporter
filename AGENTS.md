@@ -73,13 +73,15 @@ installs yamllint and Invoke with pip, and does not run mypy.
 
 The code is asynchronous and has four modules in `infrahub_exporter/`:
 
-- `main.py`: the entry point and the FastAPI HTTP server (`Server` class). It loads the
-  configuration, registers the routes and stops the service cleanly.
+- `main.py`: the entry point and `ExporterApp`. `ExporterApp` is built from the settings and an
+  Infrahub client, owns its Prometheus registry, registers the routes, and runs metric polling
+  and the HTTP listener until SIGINT or SIGTERM. Tests drive it through `ExporterApp.http`.
 - `config.py`: the Pydantic models for the YAML configuration. The root model is
   `SidecarSettings`.
-- `metrics_exporter.py`: `MetricsExporter` implements the Prometheus `Collector` interface. A
-  background loop polls Infrahub and stores the result in `_store`. A scrape reads `_store`;
-  the OTLP gauges read the same data.
+- `metrics_exporter.py`: `MetricsExporter` polls each configured kind into label rows and
+  keeps the last good rows of each kind. Its interface is `poll_once()` and
+  `label_rows(kind)`. `InfoMetric` defines the name and labels of each info metric, and two
+  adapters read the rows: a Prometheus collector and an OTLP callback.
 - `service_discovery.py`: `ServiceDiscoveryManager` runs the GraphQL query of each discovery
   query and converts the result to Prometheus target groups. It refreshes a discovery query at
   most once per refresh interval and keeps the last good target groups for when a refresh

@@ -13,6 +13,9 @@ doc_files: &doc_files
 
 python_all: &python_all
   - "**/*.py"
+  - "examples/artifact-sd/**"
+  - pyproject.toml
+  - uv.lock
 
 yaml_all: &yaml_all
   - "**/*.{yml,yaml}"
