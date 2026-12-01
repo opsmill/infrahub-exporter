@@ -22,6 +22,52 @@ class TargetsUnavailable(Exception):
         self.query_name = query_name
 
 
+class QueryFileError(Exception):
+    """The query file of a discovery query cannot be read at startup."""
+
+    def __init__(self, query: ServiceDiscoveryQuery, error: OSError) -> None:
+        super().__init__(
+            f"Cannot read the query file {query.file_path!r} of discovery query "
+            f"'{query.name}': {error}"
+        )
+        self.query_name = query.name
+
+
+class _QueryFile:
+    """The text of a query file, read again only when the file changes."""
+
+    def __init__(self, query: ServiceDiscoveryQuery) -> None:
+        self.query = query
+        path = Path(query.file_path)
+        self.path = path if path.is_absolute() else Path.cwd() / path
+        self._version: tuple[int, int] | None = None
+        self._text: str | None = None
+
+    def text(self) -> str:
+        """Return the query text, reading the file when it changed.
+
+        When the file cannot be read but was read before, returns the text
+        read before and logs a warning. Raises OSError when it was never read.
+        """
+        try:
+            stat = self.path.stat()
+            version = (stat.st_mtime_ns, stat.st_size)
+            if version != self._version:
+                text = self.path.read_text(encoding="utf-8")
+                if self._version is not None:
+                    logger.info(f"SD '{self.query.name}' reloaded {self.path}")
+                self._version, self._text = version, text
+        except OSError as exc:
+            if self._text is None:
+                raise
+            logger.warning(
+                f"SD '{self.query.name}' cannot read {self.path}, using the "
+                f"version read before: {exc}"
+            )
+        assert self._text is not None
+        return self._text
+
+
 class CachedTargets(BaseModel):
     """Last good target groups of a discovery query and when they were fetched."""
 
@@ -35,7 +81,9 @@ class CachedTargets(BaseModel):
 class ServiceDiscoveryManager:
     """Serves Prometheus target groups for discovery queries.
 
-    Each discovery query is refreshed at most once per refresh interval, and
+    `load` reads the query files at startup; a refresh reads a file again only
+    when it changed. Each discovery query is refreshed at most once per
+    refresh interval, and
     simultaneous requests share one refresh. When a refresh fails, the last
     good target groups are served with no age limit; when none exist,
     `get_targets` raises `TargetsUnavailable`. Failures are not cached, so the
@@ -46,6 +94,26 @@ class ServiceDiscoveryManager:
         self.client = client
         self._cache: dict[str, CachedTargets] = {}
         self._inflight: dict[str, asyncio.Task[list[dict[str, Any]]]] = {}
+        self._files: dict[str, _QueryFile] = {}
+
+    def load(self, queries: list[ServiceDiscoveryQuery]) -> None:
+        """Read the query file of each discovery query.
+
+        Raises `QueryFileError` for the first file that cannot be read. After
+        this, a refresh reads a file again only when it changed.
+        """
+        for query in queries:
+            query_file = self._query_file(query)
+            try:
+                query_file.text()
+            except OSError as exc:
+                raise QueryFileError(query, exc) from exc
+
+    def _query_file(self, query: ServiceDiscoveryQuery) -> _QueryFile:
+        query_file = self._files.get(query.name)
+        if query_file is None or query_file.query is not query:
+            query_file = self._files[query.name] = _QueryFile(query)
+        return query_file
 
     def last_refresh_success(self, query_name: str) -> float | None:
         """Unix time of the last successful refresh of a discovery query, or None."""
@@ -115,14 +183,10 @@ class ServiceDiscoveryManager:
     ) -> list[dict[str, Any]]:
         """Run the discovery query and convert its response to target groups.
 
-        Raises on any failure: unreadable query file, GraphQL error, or a
-        response that cannot be turned into target groups.
+        Raises on any failure: a query file that was never read, a GraphQL
+        error, or a response that cannot be turned into target groups.
         """
-        path = Path(query.file_path)
-        if not path.is_absolute():
-            path = Path.cwd() / query.file_path
-
-        content = path.read_text(encoding="utf-8")
+        content = self._query_file(query).text()
         response = await self.client.execute_graphql(query=content)
         targets = target_groups(response, query)
         logger.info(f"SD '{query.name}' generated {len(targets)} targets")

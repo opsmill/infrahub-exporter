@@ -23,7 +23,11 @@ from prometheus_client.registry import Collector
 from infrahub_sdk import Config, InfrahubClient
 
 from .config import ServiceDiscoveryQuery, SidecarSettings
-from .service_discovery import ServiceDiscoveryManager, TargetsUnavailable
+from .service_discovery import (
+    QueryFileError,
+    ServiceDiscoveryManager,
+    TargetsUnavailable,
+)
 from .metrics_exporter import MetricsExporter
 
 # Setup root logger
@@ -83,7 +87,7 @@ class ExporterApp:
 
     Built from the settings and an Infrahub client. It owns the Prometheus
     registry that the metrics endpoint reads, so two instances do not share
-    state.
+    state. Raises `QueryFileError` when a discovery query file cannot be read.
     """
 
     def __init__(self, settings: SidecarSettings, client: InfrahubClient):
@@ -92,11 +96,10 @@ class ExporterApp:
         self.metrics = MetricsExporter(client=client, settings=settings)
         if settings.exporters.prometheus.enabled:
             self.metrics.register_prometheus(self.registry)
-        self.sd_manager = (
-            ServiceDiscoveryManager(client)
-            if settings.service_discovery.enabled
-            else None
-        )
+        self.sd_manager: ServiceDiscoveryManager | None = None
+        if settings.service_discovery.enabled:
+            self.sd_manager = ServiceDiscoveryManager(client)
+            self.sd_manager.load(settings.service_discovery.queries)
         prometheus = settings.exporters.prometheus
         if prometheus.enabled and prometheus.exporter_metrics:
             self.registry.register(_StatusCollector(self))
@@ -230,7 +233,11 @@ async def main() -> None:
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, request_stop)
 
-    app = ExporterApp(settings=cfg, client=client)
+    try:
+        app = ExporterApp(settings=cfg, client=client)
+    except QueryFileError as e:
+        logger.error(str(e))
+        sys.exit(1)
     await app.run(stop)
 
 

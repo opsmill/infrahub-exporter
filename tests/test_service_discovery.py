@@ -1,4 +1,5 @@
 import asyncio
+import os
 import tempfile
 import time
 import unittest
@@ -19,6 +20,7 @@ from infrahub_exporter.config import (
 from infrahub_exporter.main import ExporterApp
 from infrahub_exporter.service_discovery import (
     ServiceDiscoveryManager,
+    QueryFileError,
     TargetsUnavailable,
 )
 from infrahub_exporter import service_discovery
@@ -243,6 +245,66 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             # The empty result is cached like any success.
             self.assertEqual(await manager.get_targets(query), [])
             self.assertEqual(client.execute_graphql.await_count, 2)
+
+
+class QueryFileTests(unittest.IsolatedAsyncioTestCase):
+    """When the exporter reads the query file of a discovery query."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "devices.gql"
+        self.path.write_text(QUERY)
+        self.query = ServiceDiscoveryQuery(
+            file_path=str(self.path), target_field="address.value"
+        )
+        self.client = Mock()
+        self.client.execute_graphql = AsyncMock(
+            return_value=devices_response("10.0.0.1")
+        )
+        self.manager = ServiceDiscoveryManager(client=self.client)
+
+    async def refresh(self) -> str:
+        """Refresh the query and return the query text sent to Infrahub."""
+        self.client.execute_graphql.reset_mock()
+        await self.manager._refresh(self.query)
+        return str(self.client.execute_graphql.await_args.kwargs["query"])
+
+    def rewrite(self, text: str, keep_version: bool = False) -> None:
+        stat = self.path.stat()
+        self.path.write_text(text)
+        if keep_version:
+            os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        else:
+            os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+
+    def test_unreadable_file_at_startup_raises_query_file_error(self) -> None:
+        self.path.unlink()
+        with self.assertRaises(QueryFileError) as ctx:
+            self.manager.load([self.query])
+        self.assertIn(str(self.path), str(ctx.exception))
+        self.assertEqual(ctx.exception.query_name, "devices")
+
+    async def test_unchanged_file_is_not_read_again(self) -> None:
+        self.manager.load([self.query])
+        # Same size and modification time: the file counts as unchanged.
+        self.rewrite(QUERY.replace("Devices", "Changed"), keep_version=True)
+        self.assertEqual(await self.refresh(), QUERY)
+
+    async def test_changed_file_is_read_at_the_next_refresh(self) -> None:
+        self.manager.load([self.query])
+        self.rewrite("query Other { InfraDevice { edges { node { id } } } }")
+        with self.assertLogs("infrahub-sidecar", "INFO") as logs:
+            text = await self.refresh()
+        self.assertIn("query Other", text)
+        self.assertTrue(any("reloaded" in line for line in logs.output))
+
+    async def test_removed_file_keeps_the_version_read_before(self) -> None:
+        self.manager.load([self.query])
+        self.path.unlink()
+        with self.assertLogs("infrahub-sidecar", "WARNING") as logs:
+            self.assertEqual(await self.refresh(), QUERY)
+        self.assertIn("using the version read before", logs.output[0])
 
 
 def meta(i: int, kind: str = "InfraDevice") -> dict[str, str]:

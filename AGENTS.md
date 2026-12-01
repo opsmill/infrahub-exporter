@@ -83,7 +83,8 @@ The code is asynchronous and has four modules in `infrahub_exporter/`:
   `label_rows(kind)`. `InfoMetric` defines the name and labels of each info metric, and two
   adapters read the rows: a Prometheus collector and an OTLP callback.
 - `service_discovery.py`: `ServiceDiscoveryManager` runs the GraphQL query of each discovery
-  query and converts the result to Prometheus target groups. It refreshes a discovery query at
+  query and converts the result to Prometheus target groups. It reads each query file at startup
+  and again only when the file changes. It refreshes a discovery query at
   most once per refresh interval and keeps the last good target groups for when a refresh
   fails.
 
