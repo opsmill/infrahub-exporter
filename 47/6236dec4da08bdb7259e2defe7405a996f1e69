@@ -1,0 +1,24 @@
+tests/test_service_discovery.py
+  s_9f865696981d7a::t_da6dd3db849a6a 254-260,277-278,296-308
+  s_9f865696981d7a::t_d2a8e6eb4e57e5 309
+infrahub_exporter/service_discovery.py
+  s_9f865696981d7a::t_da6dd3db849a6a 28-30,52-53,63,112
+docs/docs/guides/configuration.mdx
+  s_9f865696981d7a::t_da6dd3db849a6a 141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "476236dec4da08bdb7259e2defe7405a996f1e69",
+  "prompts": {},
+  "sessions": {
+    "s_9f865696981d7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2712553c-de10-4386-b6d4-8db51245a566",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <bkohler@bearchitek.com>"
+    }
+  }
+}
