@@ -244,6 +244,33 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
         await exporter.poll_once()
         self.assertEqual(exporter.label_rows(kind.kind), [])
 
+    async def test_missing_schema_is_not_a_successful_poll(self) -> None:
+        client = Mock()
+        client.all = AsyncMock(
+            side_effect=[[device_node()], SchemaNotFoundError(identifier="InfraDevice")]
+        )
+        kind = MetricsKind(kind="InfraDevice")
+        exporter = make_exporter(client, kind)
+
+        await exporter.poll_once()
+        polled_at = exporter.last_poll_success(kind.kind)
+        self.assertIsNotNone(polled_at)
+        await exporter.poll_once()
+        self.assertEqual(exporter.last_poll_success(kind.kind), polled_at)
+
+    async def test_misspelled_kind_has_no_successful_poll(self) -> None:
+        client = Mock()
+        client.all = AsyncMock(
+            side_effect=SchemaNotFoundError(identifier="InfraDevise")
+        )
+        kind = MetricsKind(kind="InfraDevise")
+        exporter = make_exporter(client, kind)
+
+        await exporter.poll_once()
+
+        self.assertEqual(exporter.label_rows(kind.kind), [])
+        self.assertIsNone(exporter.last_poll_success(kind.kind))
+
     async def test_unknown_include_field_keeps_other_labels(self) -> None:
         client = Mock()
         client.all = AsyncMock(

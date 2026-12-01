@@ -73,11 +73,7 @@ class _KindPoller:
 
     async def poll(self, kp: MetricsKind) -> list[LabelRow]:
         logger.debug(f"Fetching items for kind '{kp.kind}'")
-        try:
-            items = await self._query_items(kp)
-        except SchemaNotFoundError:
-            logger.error(f"Schema not found for kind '{kp.kind}'")
-            return []
+        items = await self._query_items(kp)
         logger.debug(f"Fetched {len(items)} items for kind '{kp.kind}'")
         return [self._label_row(kp, item) for item in items]
 
@@ -215,6 +211,12 @@ class MetricsExporter:
     async def _poll_kind(self, kp: MetricsKind) -> None:
         try:
             rows = await self._poller.poll(kp)
+        except SchemaNotFoundError:
+            # The kind exports no rows, but the poll does not count as a
+            # success, so the status gauge shows that the kind is not read.
+            logger.error(f"Schema not found for kind '{kp.kind}'")
+            self._rows[kp.kind] = []
+            return
         except Exception as exc:
             logger.error(f"Error fetching items for kind '{kp.kind}': {exc}")
             return
