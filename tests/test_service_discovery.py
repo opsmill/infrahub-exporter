@@ -21,6 +21,7 @@ from infrahub_exporter.service_discovery import (
     ServiceDiscoveryManager,
     TargetsUnavailable,
 )
+from infrahub_exporter import service_discovery
 
 QUERY = "query Devices { InfraDevice { edges { node { id address { value } } } } }"
 
@@ -242,6 +243,117 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             # The empty result is cached like any success.
             self.assertEqual(await manager.get_targets(query), [])
             self.assertEqual(client.execute_graphql.await_count, 2)
+
+
+def meta(i: int, kind: str = "InfraDevice") -> dict[str, str]:
+    return {"__meta_infrahub_id": f"device-{i}", "__meta_infrahub_kind": kind}
+
+
+class TargetGroupConversionTests(unittest.IsolatedAsyncioTestCase):
+    """How a GraphQL response becomes target groups, path by path."""
+
+    async def convert(
+        self, response: dict[str, Any], **query_fields: Any
+    ) -> list[dict[str, Any]]:
+        query = ServiceDiscoveryQuery(file_path="devices.gql", **query_fields)
+        return service_discovery.target_groups(response, query)
+
+    @staticmethod
+    def devices(*nodes: dict[str, Any]) -> dict[str, Any]:
+        return {"InfraDevice": {"edges": [{"node": node} for node in nodes]}}
+
+    async def test_port_field_is_appended_to_the_target(self) -> None:
+        targets = await self.convert(
+            self.devices(
+                {"id": "device-0", "address": {"value": "10.0.0.1"}, "port": 9100},
+                {"id": "device-1", "address": {"value": "10.0.0.2"}},
+            ),
+            target_field="address.value",
+            port_field="port",
+        )
+        self.assertEqual(
+            targets,
+            [
+                {"targets": ["10.0.0.1:9100"], "labels": meta(0)},
+                {"targets": ["10.0.0.2"], "labels": meta(1)},
+            ],
+        )
+
+    async def test_node_without_target_is_left_out(self) -> None:
+        targets = await self.convert(
+            self.devices({"id": "device-0"}, {"id": "device-1", "address": "x"}),
+            target_field="address",
+        )
+        self.assertEqual(targets, [{"targets": ["x"], "labels": meta(1)}])
+
+    async def test_relationship_node_is_unwrapped_implicitly(self) -> None:
+        site = {"node": {"name": {"value": "paris"}}}
+        targets = await self.convert(
+            self.devices({"id": "device-0", "address": "x", "site": site}),
+            target_field="address",
+            label_mappings={"short": "site.name.value", "long": "site.node.name"},
+        )
+        self.assertEqual(
+            targets[0]["labels"], {"short": "paris", "long": "paris", **meta(0)}
+        )
+
+    async def test_brackets_on_relationship_edges_read_peer_names(self) -> None:
+        tags = {
+            "edges": [
+                {"node": {"name": {"value": "prod"}, "description": {"value": "d"}}},
+                {"node": {"name": {"value": "edge"}}},
+            ]
+        }
+        targets = await self.convert(
+            self.devices({"id": "device-0", "address": "x", "tags": tags}),
+            target_field="address",
+            # A part after [] is ignored: both labels read the peer names.
+            label_mappings={"tags": "tags[]", "desc": "tags[].description.value"},
+        )
+        self.assertEqual(
+            targets[0]["labels"], {"tags": "prod,edge", "desc": "prod,edge", **meta(0)}
+        )
+
+    async def test_brackets_on_a_list_read_items_or_their_values(self) -> None:
+        targets = await self.convert(
+            self.devices(
+                {
+                    "id": "device-0",
+                    "address": "x",
+                    "plain": ["a", 1, True],
+                    "attrs": [{"value": "b"}, {"other": "c"}],
+                    "none": [],
+                }
+            ),
+            target_field="address",
+            label_mappings={"plain": "plain[]", "attrs": "attrs[]", "none": "none[]"},
+        )
+        self.assertEqual(
+            targets[0]["labels"], {"plain": "a,1,True", "attrs": "b", **meta(0)}
+        )
+
+    async def test_blocks_without_edges_are_skipped(self) -> None:
+        response = {
+            "count": 3,
+            "InfraSite": {"edges": None},
+            "InfraDevice": {"edges": [{"node": {"id": "device-0", "address": "x"}}]},
+        }
+        targets = await self.convert(response, target_field="address")
+        self.assertEqual(targets, [{"targets": ["x"], "labels": meta(0)}])
+
+    async def test_every_block_with_edges_gives_target_groups(self) -> None:
+        response = {
+            "InfraDevice": {"edges": [{"node": {"id": "device-0", "address": "x"}}]},
+            "InfraCircuit": {"edges": [{"node": {"id": "device-1", "address": "y"}}]},
+        }
+        targets = await self.convert(response, target_field="address")
+        self.assertEqual(
+            targets,
+            [
+                {"targets": ["x"], "labels": meta(0)},
+                {"targets": ["y"], "labels": meta(1, "InfraCircuit")},
+            ],
+        )
 
 
 class ServiceDiscoveryRouteTests(unittest.IsolatedAsyncioTestCase):

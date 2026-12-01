@@ -115,7 +115,7 @@ class ServiceDiscoveryManager:
     async def _fetch_and_transform(
         self, query: ServiceDiscoveryQuery
     ) -> list[dict[str, Any]]:
-        """Load GQL file, execute, and format response for Prometheus.
+        """Run the discovery query and convert its response to target groups.
 
         Raises on any failure: unreadable query file, GraphQL error, or a
         response that cannot be turned into target groups.
@@ -125,82 +125,98 @@ class ServiceDiscoveryManager:
             path = Path.cwd() / query.file_path
 
         content = path.read_text(encoding="utf-8")
-        raw = await self.client.execute_graphql(query=content)
-
-        targets: list[dict[str, Any]] = []
-        for kind_name, data_block in raw.items():
-            edges = data_block.get("edges") if isinstance(data_block, dict) else None
-            if not isinstance(edges, list):
-                continue
-
-            for edge in edges:
-                node = edge.get("node", {})
-                addr = self._extract_field(node, query.target_field)
-                if not addr:
-                    continue
-                if query.port_field:
-                    port = self._extract_field(node, query.port_field)
-                    if port:
-                        addr = f"{addr}:{port}"
-
-                labels: dict[str, Any] = {}
-                for key, field_path in query.label_mappings.items():
-                    val = self._extract_field(node, field_path)
-                    if val is not None:
-                        label_key = key
-                        labels[label_key] = str(val)
-
-                labels["__meta_infrahub_id"] = node.get("id")
-                labels["__meta_infrahub_kind"] = kind_name
-                targets.append({"targets": [addr], "labels": labels})
-
+        response = await self.client.execute_graphql(query=content)
+        targets = target_groups(response, query)
         logger.info(f"SD '{query.name}' generated {len(targets)} targets")
         return targets
 
-    def _extract_field(self, node: dict[str, Any], path_expr: str) -> Any:
-        """Extract nested field via dot-notation; handles arrays and GraphQL edges."""
-        parts = path_expr.split(".")
-        current: Any = node
 
-        for part in parts:
-            # Handle arrays with [] notation
-            if part.endswith("[]"):
-                arr_field = part[:-2]
-                arr = current.get(arr_field)
-                values: list[str] = []
-                if isinstance(arr, dict) and "edges" in arr:
-                    for entry in arr["edges"]:
-                        txt = entry.get("node", {}).get("name", {}).get("value")
-                        if txt is not None:
-                            values.append(str(txt))
-                elif isinstance(arr, list):
-                    for item in arr:
-                        if isinstance(item, (str, int, float, bool)):
-                            values.append(str(item))
-                        elif isinstance(item, dict) and item.get("value") is not None:
-                            values.append(str(item["value"]))
-                return ",".join(values) if values else None
+def target_groups(
+    response: dict[str, Any], query: ServiceDiscoveryQuery
+) -> list[dict[str, Any]]:
+    """Convert the GraphQL response of a discovery query to target groups.
 
-            # Standard nested access or GraphQL node unwrapping
-            if isinstance(current, dict) and part in current:
-                current = current[part]
-            elif (
-                isinstance(current, dict)
-                and "node" in current
-                and part in current["node"]
-            ):
-                current = current["node"][part]
-            else:
-                return None
+    Each node under the `edges` of a top-level block gives one target group,
+    unless its target field has no value. Blocks without `edges` are skipped.
+    Raises when the response does not have the expected shape.
+    """
+    targets: list[dict[str, Any]] = []
+    for kind_name, data_block in response.items():
+        edges = data_block.get("edges") if isinstance(data_block, dict) else None
+        if not isinstance(edges, list):
+            continue
 
-            if current is None:
-                return None
+        for edge in edges:
+            node = edge.get("node", {})
+            addr = _extract_field(node, query.target_field)
+            if not addr:
+                continue
+            if query.port_field:
+                port = _extract_field(node, query.port_field)
+                if port:
+                    addr = f"{addr}:{port}"
 
-        # Final extraction
-        if isinstance(current, dict):
-            # An attribute without a value is missing, not the string "None".
-            value = current.get("value")
-            return str(value) if value is not None else None
-        if isinstance(current, (str, int, float, bool)):
-            return str(current)
-        return None
+            labels: dict[str, Any] = {}
+            for key, field_path in query.label_mappings.items():
+                val = _extract_field(node, field_path)
+                if val is not None:
+                    labels[key] = val
+
+            labels["__meta_infrahub_id"] = node.get("id")
+            labels["__meta_infrahub_kind"] = kind_name
+            targets.append({"targets": [addr], "labels": labels})
+    return targets
+
+
+def _extract_field(node: dict[str, Any], path_expr: str) -> str | None:
+    """Read the value at a field path of a node, as text, or None when missing.
+
+    Parts are separated by dots. A part present in a `node` wrapper is read
+    from it, so `site.name.value` and `site.node.name.value` are equal. A dict
+    at the end of the path gives its `value`. A part ending in `[]` ends the
+    path: on relationship edges it joins the peers' `name.value`, on a list it
+    joins the items or their `value`, with commas.
+    """
+    parts = path_expr.split(".")
+    current: Any = node
+
+    for part in parts:
+        # Handle arrays with [] notation
+        if part.endswith("[]"):
+            arr_field = part[:-2]
+            arr = current.get(arr_field)
+            values: list[str] = []
+            if isinstance(arr, dict) and "edges" in arr:
+                for entry in arr["edges"]:
+                    txt = entry.get("node", {}).get("name", {}).get("value")
+                    if txt is not None:
+                        values.append(str(txt))
+            elif isinstance(arr, list):
+                for item in arr:
+                    if isinstance(item, (str, int, float, bool)):
+                        values.append(str(item))
+                    elif isinstance(item, dict) and item.get("value") is not None:
+                        values.append(str(item["value"]))
+            return ",".join(values) if values else None
+
+        # Standard nested access or GraphQL node unwrapping
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        elif (
+            isinstance(current, dict) and "node" in current and part in current["node"]
+        ):
+            current = current["node"][part]
+        else:
+            return None
+
+        if current is None:
+            return None
+
+    # Final extraction
+    if isinstance(current, dict):
+        # An attribute without a value is missing, not the string "None".
+        value = current.get("value")
+        return str(value) if value is not None else None
+    if isinstance(current, (str, int, float, bool)):
+        return str(current)
+    return None
