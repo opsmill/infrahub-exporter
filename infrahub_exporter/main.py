@@ -8,7 +8,7 @@ from typing import Generator
 
 import uvicorn
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from prometheus_client import (
     GC_COLLECTOR,
@@ -123,15 +123,19 @@ class ExporterApp:
 
         if self.sd_manager:
             for query in self.settings.service_discovery.queries:
-                path = f"/sd/{query.name}"
+                self._add_sd_route(query)
 
-                @self.http.get(path)
-                async def sd_endpoint(
-                    req: Request, q: ServiceDiscoveryQuery = query
-                ) -> Response:
-                    return await self._handle_sd(q)
+    def _add_sd_route(self, query: ServiceDiscoveryQuery) -> None:
+        path = f"/sd/{query.name}"
 
-                logger.info(f"Registered SD endpoint: {path}")
+        # The endpoint takes no parameters: FastAPI reads a parameter typed with
+        # a Pydantic model from the request body, which would let a client
+        # replace the configured query.
+        @self.http.get(path)
+        async def sd_endpoint() -> Response:
+            return await self._handle_sd(query)
+
+        logger.info(f"Registered SD endpoint: {path}")
 
     async def _handle_sd(self, query: ServiceDiscoveryQuery) -> Response:
         if not self.sd_manager:
@@ -152,8 +156,9 @@ class ExporterApp:
     async def run(self, stop: asyncio.Event) -> None:
         """Run until `stop` is set or the HTTP listener exits, then shut down.
 
-        Shutting down stops metric polling and then the HTTP listener, and
-        waits for both to finish.
+        When `stop` is set, metric polling stops and then the HTTP listener.
+        On SIGINT or SIGTERM, uvicorn stops the HTTP listener first, and metric
+        polling stops after it. Both are awaited before this returns.
         """
         await self.metrics.start()
         config = uvicorn.Config(
@@ -232,4 +237,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        # Ctrl+C before `main` installs its signal handlers.
+        pass

@@ -8,6 +8,8 @@ from infrahub_exporter.config import (
     MetricsConfig,
     MetricsKind,
     PrometheusConfig,
+    ServiceDiscoveryConfig,
+    ServiceDiscoveryQuery,
     SidecarSettings,
 )
 
@@ -54,6 +56,44 @@ class PrometheusConfigTests(unittest.TestCase):
         )
 
     def test_rejects_metrics_paths_that_cannot_be_reached(self) -> None:
-        for path in ("metrics", "/", "/sd", "/sd/devices"):
+        for path in (
+            "metrics",
+            "/",
+            "/sd",
+            "/sd/devices",
+            "/docs",
+            "/docs/oauth2-redirect",
+            "/redoc",
+            "/openapi.json",
+        ):
             with self.subTest(path=path), self.assertRaises(ValidationError):
                 PrometheusConfig(metrics_path=path)
+
+
+class ServiceDiscoveryConfigTests(unittest.TestCase):
+    def test_rejects_two_queries_with_the_same_file_name(self) -> None:
+        with self.assertRaises(ValidationError) as ctx:
+            ServiceDiscoveryConfig(
+                queries=[
+                    ServiceDiscoveryQuery(
+                        file_path="site-a/devices.gql", target_field="name.value"
+                    ),
+                    ServiceDiscoveryQuery(
+                        file_path="site-b/devices.gql", target_field="name.value"
+                    ),
+                ]
+            )
+        self.assertIn("duplicated: devices", str(ctx.exception))
+
+    def test_accepts_queries_with_distinct_file_names(self) -> None:
+        config = ServiceDiscoveryConfig(
+            queries=[
+                ServiceDiscoveryQuery(
+                    file_path="queries/devices.gql", target_field="name.value"
+                ),
+                ServiceDiscoveryQuery(
+                    file_path="queries/sites.gql", target_field="name.value"
+                ),
+            ]
+        )
+        self.assertEqual([q.name for q in config.queries], ["devices", "sites"])

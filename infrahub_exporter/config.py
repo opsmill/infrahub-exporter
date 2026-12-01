@@ -51,6 +51,12 @@ class InfrahubConfig(BaseModel):
 
 
 # --- Exporters Configuration ---
+_FASTAPI_PATHS = frozenset(
+    {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+)
+"""Paths of the API documentation routes that FastAPI adds by default."""
+
+
 class PrometheusConfig(BaseModel):
     """Configuration for Prometheus exporter."""
 
@@ -78,6 +84,13 @@ class PrometheusConfig(BaseModel):
             raise ValueError(
                 f"metrics_path {path!r} is used by the health check or by "
                 "service discovery"
+            )
+        # FastAPI registers these routes before the metrics endpoint, so they
+        # would answer instead of it.
+        if path in _FASTAPI_PATHS:
+            raise ValueError(
+                f"metrics_path {path!r} is used by the API documentation of the "
+                "HTTP server"
             )
         return path
 
@@ -122,6 +135,27 @@ class ServiceDiscoveryConfig(BaseModel):
 
     enabled: bool = Field(default=False)
     queries: list[ServiceDiscoveryQuery] = Field(default_factory=list)
+
+    @field_validator("queries")
+    @classmethod
+    def _one_query_per_name(
+        cls, queries: list[ServiceDiscoveryQuery]
+    ) -> list[ServiceDiscoveryQuery]:
+        # The name, taken from the query file name, sets the /sd/<name> path
+        # and the cache entry, so a second query with the same name would
+        # never be served.
+        seen: set[str | None] = set()
+        duplicates: list[str] = []
+        for query in queries:
+            if query.name in seen and str(query.name) not in duplicates:
+                duplicates.append(str(query.name))
+            seen.add(query.name)
+        if duplicates:
+            raise ValueError(
+                "each query file name may appear only once in "
+                f"service_discovery.queries; duplicated: {', '.join(duplicates)}"
+            )
+        return queries
 
 
 # --- Sidecar Settings ---

@@ -234,6 +234,38 @@ class ServiceDiscoveryRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.content, b"")
 
+    async def test_request_body_does_not_replace_the_configured_query(
+        self,
+    ) -> None:
+        with discovery_query() as query, tempfile.TemporaryDirectory() as directory:
+            other_file = Path(directory) / "devices.gql"
+            other_file.write_text("query Other { InfraSite { edges { node { id } } } }")
+            client = Mock()
+            client.execute_graphql = AsyncMock(
+                return_value=devices_response("192.0.2.1")
+            )
+            app = ExporterApp(
+                settings=SidecarSettings(
+                    infrahub=InfrahubConfig(token="test"),
+                    service_discovery=ServiceDiscoveryConfig(
+                        enabled=True, queries=[query]
+                    ),
+                ),
+                client=client,
+            )
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app.http), base_url="http://test"
+            ) as http:
+                response = await http.request(
+                    "GET",
+                    f"/sd/{query.name}",
+                    json={"file_path": str(other_file), "target_field": "id"},
+                )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), target_groups("192.0.2.1"))
+            client.execute_graphql.assert_awaited_once_with(query=QUERY)
+
     async def test_route_returns_target_groups_with_refresh_header(self) -> None:
         with discovery_query(refresh_interval_seconds=30) as query:
             client = Mock()

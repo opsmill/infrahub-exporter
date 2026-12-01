@@ -50,6 +50,8 @@ metrics:
 
 Each kind can appear only once under `metrics.kind`, because each kind produces one metric named `infrahub_<kind>_info`. The exporter does not start when a kind is listed twice, and the error names the duplicated kind. Earlier versions accepted a duplicated kind, but the values of one entry overwrote those of the other. If your configuration lists a kind twice, keep one entry for it.
 
+Earlier versions exported an empty label value for an attribute whose value is `false` or `0`, and for `display_label`. The exporter now exports the value, for example `False`, `0` or the display label of the node. If an alert rule or a dashboard selects one of these labels by its empty value, update it to select the exported value.
+
 These metrics will be available to all configured exporters.
 You can choose one or more exporters:
 
@@ -77,7 +79,7 @@ A gauge has no value for a kind or query until its first successful poll or refr
 
 The metrics endpoint also exports the process and Python runtime metrics of the exporter. It responds even when `enabled` is `false`, but then it exports only those runtime metrics.
 
-Earlier versions ignored `metrics_path` and always used `/metrics`. If your configuration sets `metrics_path`, the endpoint moves to that path: update the scrape configuration of Prometheus, or remove `metrics_path` to keep `/metrics`. The exporter does not start when `metrics_path` does not start with `/`, or when it is `/` or under `/sd/`, because those paths belong to the health check and to service discovery.
+Earlier versions ignored `metrics_path` and always used `/metrics`. If your configuration sets `metrics_path`, the endpoint moves to that path: update the scrape configuration of Prometheus, or remove `metrics_path` to keep `/metrics`. The exporter does not start when `metrics_path` does not start with `/`, or when it is `/` or under `/sd/`, because those paths belong to the health check and to service discovery. It also does not start when `metrics_path` is `/docs`, `/docs/oauth2-redirect`, `/redoc` or `/openapi.json`, because the HTTP server serves its API documentation at those paths.
 
 And in your Prometheus :
 
@@ -121,6 +123,8 @@ service_discovery:
         "role": "role.value"
         "platform": "platform.node.name.value"
 ```
+
+The exporter takes the name of each query from its file name without the extension: `./queries/devices.gql` gives the endpoint `/sd/devices`. The exporter does not start when two queries have the same file name, for example `site-a/devices.gql` and `site-b/devices.gql`, and the error names the duplicated name. Earlier versions started, but served only the first of the two queries.
 
 This section ensures Prometheus can automatically discover and scrape dynamic targets managed by Infrahub.
 To integrate it with your monitoring stack, add this section in your Prometheus configuration:
