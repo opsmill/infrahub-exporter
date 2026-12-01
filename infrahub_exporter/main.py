@@ -90,7 +90,7 @@ class ExporterApp:
     state. Raises `QueryFileError` when a discovery query file cannot be read.
     """
 
-    def __init__(self, settings: SidecarSettings, client: InfrahubClient):
+    def __init__(self, settings: SidecarSettings, client: InfrahubClient) -> None:
         self.settings = settings
         self.registry = _new_registry()
         self.metrics = MetricsExporter(client=client, settings=settings)
@@ -225,6 +225,10 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
 
     def request_stop(signum: int, frame: FrameType | None) -> None:
+        # The handler stays installed after the event loop closes, while the
+        # process exits; a signal then has nothing left to stop.
+        if loop.is_closed():
+            return
         logger.info(f"{signal.Signals(signum).name} received, shutting down")
         loop.call_soon_threadsafe(stop.set)
 

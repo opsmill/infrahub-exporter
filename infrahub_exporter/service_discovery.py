@@ -246,33 +246,22 @@ def _extract_field(node: dict[str, Any], path_expr: str) -> str | None:
     current: Any = node
 
     for part in parts:
-        # Handle arrays with [] notation
-        if part.endswith("[]"):
-            arr_field = part[:-2]
-            arr = current.get(arr_field)
-            values: list[str] = []
-            if isinstance(arr, dict) and "edges" in arr:
-                for entry in arr["edges"]:
-                    txt = entry.get("node", {}).get("name", {}).get("value")
-                    if txt is not None:
-                        values.append(str(txt))
-            elif isinstance(arr, list):
-                for item in arr:
-                    if isinstance(item, (str, int, float, bool)):
-                        values.append(str(item))
-                    elif isinstance(item, dict) and item.get("value") is not None:
-                        values.append(str(item["value"]))
-            return ",".join(values) if values else None
+        is_list = part.endswith("[]")
+        field = part[:-2] if is_list else part
 
-        # Standard nested access or GraphQL node unwrapping
-        if isinstance(current, dict) and part in current:
-            current = current[part]
-        elif (
-            isinstance(current, dict) and "node" in current and part in current["node"]
-        ):
-            current = current["node"][part]
+        # Standard nested access or GraphQL node unwrapping. A relationship
+        # without a peer is `{"node": null}`: its fields are missing.
+        if not isinstance(current, dict):
+            return None
+        if field in current:
+            current = current[field]
+        elif isinstance(current.get("node"), dict) and field in current["node"]:
+            current = current["node"][field]
         else:
             return None
+
+        if is_list:
+            return _join_items(current)
 
         if current is None:
             return None
@@ -285,3 +274,26 @@ def _extract_field(node: dict[str, Any], path_expr: str) -> str | None:
     if isinstance(current, (str, int, float, bool)):
         return str(current)
     return None
+
+
+def _join_items(items: Any) -> str | None:
+    """Join the values read by a `[]` part with commas, or None when there are none.
+
+    On relationship edges, reads the `name.value` of each peer; on a list, each
+    item or its `value`. An entry without a value is left out.
+    """
+    values: list[str] = []
+    if isinstance(items, dict) and isinstance(items.get("edges"), list):
+        for entry in items["edges"]:
+            peer = entry.get("node") if isinstance(entry, dict) else None
+            name = peer.get("name") if isinstance(peer, dict) else None
+            text = name.get("value") if isinstance(name, dict) else None
+            if text is not None:
+                values.append(str(text))
+    elif isinstance(items, list):
+        for item in items:
+            if isinstance(item, (str, int, float, bool)):
+                values.append(str(item))
+            elif isinstance(item, dict) and item.get("value") is not None:
+                values.append(str(item["value"]))
+    return ",".join(values) if values else None

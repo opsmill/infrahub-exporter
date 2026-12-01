@@ -1,6 +1,6 @@
 import unittest
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from infrahub_sdk import InfrahubClient
 from infrahub_sdk.exceptions import FieldNotFoundError, SchemaNotFoundError
@@ -383,6 +383,31 @@ class ExportAdapterTests(unittest.IsolatedAsyncioTestCase):
             dict(point.attributes or {}),
             {"id": "device-id", "hfid": "InfraDevice__router", "name": "router"},
         )
+
+    async def test_two_exporters_send_otlp_metrics_through_their_own_reader(
+        self,
+    ) -> None:
+        readers: list[InMemoryMetricReader] = []
+
+        def new_reader(otlp_exporter: object) -> InMemoryMetricReader:
+            readers.append(InMemoryMetricReader())
+            return readers[-1]
+
+        with (
+            patch("infrahub_exporter.metrics_exporter.OTLPMetricExporter"),
+            patch(
+                "infrahub_exporter.metrics_exporter.PeriodicExportingMetricReader",
+                side_effect=new_reader,
+            ),
+        ):
+            await (await self.polled_exporter()).start_otlp()
+            await (await self.polled_exporter()).start_otlp()
+
+        for reader in readers:
+            data = reader.get_metrics_data()
+            assert data is not None
+            metrics = data.resource_metrics[0].scope_metrics[0].metrics
+            self.assertEqual([m.name for m in metrics], ["infrahub_infradevice_info"])
 
     def test_otlp_callback_before_first_successful_poll(self) -> None:
         kind = MetricsKind(kind="InfraDevice")

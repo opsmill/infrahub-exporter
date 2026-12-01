@@ -381,6 +381,51 @@ class TargetGroupConversionTests(unittest.IsolatedAsyncioTestCase):
             targets[0]["labels"], {"short": "paris", "long": "paris", **meta(0)}
         )
 
+    async def test_relationship_without_peer_gives_no_label(self) -> None:
+        targets = await self.convert(
+            self.devices(
+                {"id": "device-0", "address": "x", "site": {"node": None}},
+                {"id": "device-1", "address": "y", "site": {"node": {"name": "lyon"}}},
+            ),
+            target_field="address",
+            label_mappings={"short": "site.name", "tags": "site.tags[]"},
+        )
+        self.assertEqual(
+            targets,
+            [
+                {"targets": ["x"], "labels": meta(0)},
+                {"targets": ["y"], "labels": {"short": "lyon", **meta(1)}},
+            ],
+        )
+
+    async def test_brackets_read_from_the_relationship_node(self) -> None:
+        tags = {"edges": [{"node": {"name": {"value": "prod"}}}]}
+        device = {"node": {"tags": tags}}
+        targets = await self.convert(
+            self.devices({"id": "device-0", "address": "x", "device": device}),
+            target_field="address",
+            label_mappings={"short": "device.tags[]", "long": "device.node.tags[]"},
+        )
+        self.assertEqual(
+            targets[0]["labels"], {"short": "prod", "long": "prod", **meta(0)}
+        )
+
+    async def test_brackets_on_values_they_cannot_read_give_no_label(self) -> None:
+        peers = {"edges": [{"node": None}, {"node": {"name": None}}, "x"]}
+        targets = await self.convert(
+            self.devices(
+                {"id": "device-0", "address": "x", "ips": ["a"], "peers": peers}
+            ),
+            target_field="address",
+            label_mappings={"ips": "ips.x[]", "peers": "peers[]"},
+        )
+        self.assertEqual(targets, [{"targets": ["x"], "labels": meta(0)}])
+
+    async def test_node_without_value_is_left_out(self) -> None:
+        response = {"InfraDevice": {"edges": [{"node": None}]}}
+        targets = await self.convert(response, target_field="tags[]")
+        self.assertEqual(targets, [])
+
     async def test_brackets_on_relationship_edges_read_peer_names(self) -> None:
         tags = {
             "edges": [

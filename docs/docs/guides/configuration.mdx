@@ -52,6 +52,8 @@ Each kind can appear only once under `metrics.kind`, because each kind produces 
 
 Earlier versions exported an empty label value for an attribute whose value is `false` or `0`, and for `display_label`. The exporter now exports the value, for example `False`, `0` or the display label of the node. If an alert rule or a dashboard selects one of these labels by its empty value, update it to select the exported value.
 
+Earlier versions built the `hfid` label of a node, and the label of a relationship, from the nodes that the exporter had already read. When a human-friendly ID includes a value of a related node, for example the name of the device of an interface, the `hfid` label was empty, and a relationship label held the ID of the peer, unless the exporter had also read that related node. The exporter now uses the human-friendly ID that Infrahub stores. If an alert rule or a dashboard selects one of these labels by its earlier value, update it to select the human-friendly ID.
+
 These metrics will be available to all configured exporters.
 You can choose one or more exporters:
 
@@ -79,7 +81,7 @@ A gauge has no value for a kind or query until its first successful poll or refr
 
 The metrics endpoint also exports the process and Python runtime metrics of the exporter. It responds even when `enabled` is `false`, but then it exports only those runtime metrics.
 
-Earlier versions ignored `metrics_path` and always used `/metrics`. If your configuration sets `metrics_path`, the endpoint moves to that path: update the scrape configuration of Prometheus, or remove `metrics_path` to keep `/metrics`. The exporter does not start when `metrics_path` does not start with `/`, or when it is `/` or under `/sd/`, because those paths belong to the health check and to service discovery. It also does not start when `metrics_path` is `/docs`, `/docs/oauth2-redirect`, `/redoc` or `/openapi.json`, because the HTTP server serves its API documentation at those paths.
+Earlier versions ignored `metrics_path` and always used `/metrics`. If your configuration sets `metrics_path`, the endpoint moves to that path: update the scrape configuration of Prometheus, or remove `metrics_path` to keep `/metrics`. The exporter does not start when `metrics_path` does not start with `/`, or when it is `/` or under `/sd/`, because those paths belong to the health check and to service discovery. It also does not start when `metrics_path` is `/docs`, `/docs/oauth2-redirect`, `/redoc` or `/openapi.json`, because the HTTP server serves its API documentation at those paths. The exporter does not start either when `metrics_path` contains `?`, `#`, `{`, `}` or a control character: Prometheus could not request such a path, or the endpoint would answer for other paths, such as those of service discovery.
 
 And in your Prometheus :
 
@@ -138,7 +140,7 @@ When a query has a key that is not in this list, for example a misspelled key, t
 
 The exporter also does not start when:
 
-- the query file of a query cannot be read, or is not UTF-8 text. The error names the file. Earlier versions started and answered HTTP 503 for that query. Fix the path in `file_path`, or remove the query.
+- the query file of a query cannot be read, or is not UTF-8 text. The error names the file. Earlier versions started and answered that query with HTTP 200 and an empty list, so Prometheus removed its targets. Fix the path in `file_path`, or remove the query.
 - the name of a query cannot be an endpoint path: it is empty, for example for the file `.devices.gql`, or it contains `/`, `?`, `#`, `{`, `}` or a control character. Set `name` for that query.
 - two queries have the same name, for example `site-a/devices.gql` and `site-b/devices.gql` without `name`. The error names the duplicated name. Set `name` on one of the two queries.
 
@@ -154,7 +156,7 @@ A field path selects a value in each node of the query response. Its parts are s
 
 The exporter does not start when a field path has an empty part, such as `a..b`, or a part that contains `[` or `]` other than a final `[]`.
 
-When `target_field` or a label mapping ends at an attribute that has no value, the exporter treats the value as missing: it leaves out the node when the target has no value, and leaves out the label when a label has no value. Earlier versions used the text `None` as the value.
+When `target_field` or a label mapping ends at an attribute that has no value, or reads through a relationship that has no peer, the exporter treats the value as missing: it leaves out the node when the target has no value, and leaves out the label when a label has no value. Earlier versions used the text `None` as the value.
 
 This section ensures Prometheus can automatically discover and scrape dynamic targets managed by Infrahub.
 To integrate it with your monitoring stack, add this section in your Prometheus configuration:

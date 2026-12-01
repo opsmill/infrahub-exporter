@@ -65,6 +65,10 @@ class PrometheusConfigTests(unittest.TestCase):
             "/docs/oauth2-redirect",
             "/redoc",
             "/openapi.json",
+            "/metrics?format=text",
+            "/metrics#main",
+            "/{rest:path}",
+            "/metrics\n",
         ):
             with self.subTest(path=path), self.assertRaises(ValidationError):
                 PrometheusConfig(metrics_path=path)
@@ -165,6 +169,15 @@ class DiscoveryQueryNameTests(unittest.TestCase):
         with self.assertLogs("infrahub-sidecar", "WARNING") as logs:
             query(file_path="devices.gql", label_mapings={"a": "b"})
         self.assertIn("unknown keys label_mapings have no effect", logs.output[0])
+
+    def test_unknown_key_that_is_not_text_is_ignored_with_a_warning(self) -> None:
+        # YAML reads `on:` and `2:` as a boolean and an integer.
+        with self.assertLogs("infrahub-sidecar", "WARNING") as logs:
+            config = ServiceDiscoveryQuery.model_validate(
+                {"file_path": "devices.gql", "target_field": "a", True: "x", 2: "y"}
+            )
+        self.assertEqual(config.name, "devices")
+        self.assertIn("unknown keys 2, True have no effect", logs.output[0])
 
     def test_endpoint_path_is_accepted_with_a_warning(self) -> None:
         with self.assertLogs("infrahub-sidecar", "WARNING") as logs:

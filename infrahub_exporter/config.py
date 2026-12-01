@@ -59,6 +59,9 @@ _FASTAPI_PATHS = frozenset(
 )
 """Paths of the API documentation routes that FastAPI adds by default."""
 
+_UNROUTABLE_PATH_CHARACTERS = frozenset("?#{}")
+"""Characters that stop a path from being requested, or make it match other paths."""
+
 
 class PrometheusConfig(BaseModel):
     """Configuration for Prometheus exporter."""
@@ -83,6 +86,14 @@ class PrometheusConfig(BaseModel):
         # The health check owns "/" and service discovery owns "/sd/".
         if not path.startswith("/"):
             raise ValueError(f"metrics_path must start with '/': {path!r}")
+        # '?' and '#' end the path of a request, so the endpoint could never be
+        # reached; '{' and '}' make a route that matches other paths, such as
+        # the service discovery endpoints registered after it.
+        if not path.isprintable() or _UNROUTABLE_PATH_CHARACTERS.intersection(path):
+            raise ValueError(
+                f"metrics_path {path!r} contains '?', '#', '{{', '}}' or a "
+                "control character"
+            )
         if path == "/" or path == "/sd" or path.startswith("/sd/"):
             raise ValueError(
                 f"metrics_path {path!r} is used by the health check or by "
@@ -119,7 +130,7 @@ class ExportersConfig(BaseModel):
 
 # --- Service Discovery Configuration ---
 _SIMPLE_QUERY_NAME = re.compile(r"[A-Za-z0-9_-]+")
-_UNROUTABLE_CHARACTERS = frozenset("/?#{}")
+_UNROUTABLE_CHARACTERS = _UNROUTABLE_PATH_CHARACTERS | {"/"}
 """Characters that stop /sd/<name> from being requested, or make it match other paths."""
 
 
@@ -159,7 +170,8 @@ class ServiceDiscoveryQuery(BaseModel):
     def _warn_about_unknown_keys(cls, data: object) -> object:
         # An unknown key, such as a misspelled one, has no effect.
         if isinstance(data, dict):
-            unknown = sorted(set(data) - set(cls.model_fields))
+            # YAML can give keys that are not text, such as `on:` (a boolean).
+            unknown = sorted(str(key) for key in set(data) - set(cls.model_fields))
             if unknown:
                 logger.warning(
                     f"discovery query {data.get('file_path')!r}: unknown keys "
