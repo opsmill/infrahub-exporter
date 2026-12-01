@@ -177,7 +177,7 @@ class ServiceDiscoveryManager:
                     for item in arr:
                         if isinstance(item, (str, int, float, bool)):
                             values.append(str(item))
-                        elif isinstance(item, dict) and "value" in item:
+                        elif isinstance(item, dict) and item.get("value") is not None:
                             values.append(str(item["value"]))
                 return ",".join(values) if values else None
 
@@ -198,7 +198,9 @@ class ServiceDiscoveryManager:
 
         # Final extraction
         if isinstance(current, dict):
-            return str(current.get("value", "")) if "value" in current else None
+            # An attribute without a value is missing, not the string "None".
+            value = current.get("value")
+            return str(value) if value is not None else None
         if isinstance(current, (str, int, float, bool)):
             return str(current)
         return None

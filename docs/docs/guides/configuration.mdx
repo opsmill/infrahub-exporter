@@ -75,7 +75,7 @@ When the Infrahub server does not respond, the exporter keeps exporting the last
 - `infrahub_exporter_poll_last_success_timestamp_seconds`, with a `kind` label: the Unix time of the last successful poll of each kind.
 - `infrahub_exporter_sd_last_success_timestamp_seconds`, with a `query` label: the Unix time of the last successful refresh of each service discovery query. The exporter refreshes a query only when Prometheus requests its endpoint.
 
-A gauge has no value for a kind or query until its first successful poll or refresh. An alert rule can compare a gauge with `time()`, for example `time() - infrahub_exporter_poll_last_success_timestamp_seconds > 600`.
+A gauge has no value for a kind or query until its first successful poll or refresh. A poll of a kind whose schema does not exist in Infrahub, for example a misspelled kind, is not a successful poll: the exporter logs an error, exports no metric for the kind, and does not update its gauge. An alert rule can compare a gauge with `time()`, for example `time() - infrahub_exporter_poll_last_success_timestamp_seconds > 600`.
 
 The metrics endpoint also exports the process and Python runtime metrics of the exporter. It responds even when `enabled` is `false`, but then it exports only those runtime metrics.
 
@@ -125,6 +125,8 @@ service_discovery:
 ```
 
 The exporter takes the name of each query from its file name without the extension: `./queries/devices.gql` gives the endpoint `/sd/devices`. The exporter does not start when two queries have the same file name, for example `site-a/devices.gql` and `site-b/devices.gql`, and the error names the duplicated name. Earlier versions started, but served only the first of the two queries.
+
+When `target_field` or a label mapping ends at an attribute that has no value, the exporter treats the value as missing: it leaves out the node when the target has no value, and leaves out the label when a label has no value. Earlier versions used the text `None` as the value.
 
 This section ensures Prometheus can automatically discover and scrape dynamic targets managed by Infrahub.
 To integrate it with your monitoring stack, add this section in your Prometheus configuration:

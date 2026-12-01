@@ -88,6 +88,42 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         client.execute_graphql = AsyncMock(side_effect=list(responses))
         return ServiceDiscoveryManager(client=client), client
 
+    async def test_attribute_without_value_gives_no_target_or_label(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            query_file = Path(directory) / "devices.gql"
+            query_file.write_text(QUERY)
+            query = ServiceDiscoveryQuery(
+                file_path=str(query_file),
+                target_field="address",
+                label_mappings={"role": "role", "tags": "tags[]"},
+            )
+            node: dict[str, Any] = {
+                "id": "device-0",
+                "address": {"value": "10.0.0.1"},
+                "role": {"value": None},
+                "tags": [{"value": None}, {"value": "prod"}],
+            }
+            empty = {"id": "device-1", "address": {"value": None}}
+            manager, _ = self.manager(
+                {"InfraDevice": {"edges": [{"node": node}, {"node": empty}]}}
+            )
+
+            targets = await manager.get_targets(query)
+
+        self.assertEqual(
+            targets,
+            [
+                {
+                    "targets": ["10.0.0.1"],
+                    "labels": {
+                        "tags": "prod",
+                        "__meta_infrahub_id": "device-0",
+                        "__meta_infrahub_kind": "InfraDevice",
+                    },
+                }
+            ],
+        )
+
     async def test_simultaneous_requests_share_one_graphql_fetch(self) -> None:
         with discovery_query() as query:
             started = asyncio.Event()
