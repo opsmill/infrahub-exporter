@@ -222,3 +222,4 @@ Temporary Items
 # Claude Code worktrees and scheduled-task lock, one per checkout
 .claude/worktrees/
 .claude/scheduled_tasks.lock
+.specify/workflows/runs/

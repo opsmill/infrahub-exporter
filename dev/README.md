@@ -41,20 +41,41 @@ The OpsMill extension adds commands that each run several steps with a single co
 
 ## Installed Spec Kit components
 
+The components come from the `opsmill-jira` bundle of
+[opsmill-speckit](https://github.com/opsmill/opsmill-speckit) 1.5.1, installed with
+`specify bundle install opsmill-jira`. The bundle pins the version of each component.
+
 | Component | Version | Kind |
 |---|---|---|
-| Spec Kit | 1.2.5 | Core, with the Claude integration |
-| `git` | 1.0.0 | Extension |
+| Spec Kit | 1.4.5 | Core, with the Claude integration |
+| `opsmill` | 1.5.1 | Extension |
 | `checkpoint` | 1.0.0 | Extension |
 | `critique` | 1.0.0 | Extension |
-| `agent-context` | 1.0.2 | Extension |
-| `opsmill` | 1.4.1 | Extension |
-| `critique-opsmill` | 1.0.0 | Preset |
-| `taskstoissues-jira` | 1.0.0 | Preset |
+| `reconcile` | 1.3.1 | Extension |
+| `git` | 1.0.9 | Extension. The bundle pins 1.0.1; Spec Kit 1.4.5 installs the 1.0.9 it ships. |
+| `critique-opsmill` | 1.5.0 | Preset |
+| `reconcile-opsmill` | 1.5.0 | Preset |
+| `jira-branch` | 1.5.0 | Preset |
+| `taskstoissues-jira` | 1.5.0 | Preset |
+| `opsmill-prep`, `opsmill-implement`, `opsmill-auto` | 1.0.1, 1.0.1, 1.0.0 | Workflows |
 
-The files were copied from the `opsmill/infrahub-sync` repository, which has the same versions.
-Upgrade them with the `specify` command-line tool, not by editing files under `.specify/` or
+`.specify/*-catalogs.yml` declare the opsmill catalogs that the bundle installs from. Upgrade
+with `specify bundle update opsmill-jira`, not by editing files under `.specify/` or
 `.agents/skills/`.
+
+Spec Kit 1.4.5 does not register skills through a symbolic link, and `.claude/skills` is one.
+Before a `specify` command that installs or upgrades a component, replace the link with the
+directory, then restore it:
+
+```bash
+rm .claude/skills && mv .agents/skills .claude/skills
+# specify bundle update opsmill-jira, or another specify command
+mv .claude/skills .agents/skills && ln -s ../.agents/skills .claude/skills
+```
+
+The `jira-branch` preset makes `/speckit-specify` create a feature branch only from a JPD
+(`infp-<n>`) or Jira epic (`ifc-<n>`) reference. The branch is named
+`<short-name>-<ticket-id>`.
 
 The `taskstoissues-jira` preset reads its Jira project from `dev/jira.yml`. That file does not
 exist yet. `.specify/presets/taskstoissues-jira/templates/jira.example.yml` shows the format.

@@ -131,8 +131,9 @@ commands and the installed versions.
 - `/speckit-opsmill-extract` copies the lasting content of a finished specification into
   `dev/adr/`, `dev/knowledge/` and `dev/guidelines/`, then moves the specification directory to
   `dev/specs/archive/`.
-- `/speckit-specify` creates a feature branch first. Start a specification from a clean
-  working tree.
+- `/speckit-specify` creates a feature branch first, named after a JPD (`infp-<n>`) or Jira
+  epic (`ifc-<n>`) reference that you give it. Start a specification from a clean working
+  tree.
 - Automatic commits by the Spec Kit `git` extension are turned off in
   `.specify/extensions/git/git-config.yml`. The `/speckit-opsmill-*` commands commit each phase
   with `/speckit-checkpoint-commit`.
