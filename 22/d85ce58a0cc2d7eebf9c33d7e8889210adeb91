@@ -1,0 +1,30 @@
+GLOSSARY.md
+  s_9f865696981d7a::t_b23e8ed3b64503 17,20-21
+  s_9f865696981d7a::t_efa4f8ad7eac43 22
+infrahub_exporter/service_discovery.py
+  s_9f865696981d7a::t_bf0caccd8d8b39 10,91,178
+docs/docs/guides/configuration.mdx
+  s_9f865696981d7a::t_b23e8ed3b64503 115,123,126-152
+tests/test_app.py
+  s_9f865696981d7a::t_a6970905b8a768 169-199
+tests/test_config.py
+  s_9f865696981d7a::t_cde04e53310662 100-181
+infrahub_exporter/config.py
+  s_9f865696981d7a::t_bf0caccd8d8b39 1,3,5-6,9-10,121-151,155-156,162-171,173-207,221-223,226-227,231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "22d85ce58a0cc2d7eebf9c33d7e8889210adeb91",
+  "prompts": {},
+  "sessions": {
+    "s_9f865696981d7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2712553c-de10-4386-b6d4-8db51245a566",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <bkohler@bearchitek.com>"
+    }
+  }
+}
