@@ -25,7 +25,9 @@ class TargetsUnavailable(Exception):
 class QueryFileError(Exception):
     """The query file of a discovery query cannot be read at startup."""
 
-    def __init__(self, query: ServiceDiscoveryQuery, error: OSError) -> None:
+    def __init__(
+        self, query: ServiceDiscoveryQuery, error: OSError | UnicodeDecodeError
+    ) -> None:
         super().__init__(
             f"Cannot read the query file {query.file_path!r} of discovery query "
             f"'{query.name}': {error}"
@@ -47,7 +49,8 @@ class _QueryFile:
         """Return the query text, reading the file when it changed.
 
         When the file cannot be read but was read before, returns the text
-        read before and logs a warning. Raises OSError when it was never read.
+        read before and logs a warning. Raises OSError, or UnicodeDecodeError
+        for a file that is not UTF-8, when it was never read.
         """
         try:
             stat = self.path.stat()
@@ -57,7 +60,7 @@ class _QueryFile:
                 if self._version is not None:
                     logger.info(f"SD '{self.query.name}' reloaded {self.path}")
                 self._version, self._text = version, text
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             if self._text is None:
                 raise
             logger.warning(
@@ -106,7 +109,7 @@ class ServiceDiscoveryManager:
             query_file = self._query_file(query)
             try:
                 query_file.text()
-            except OSError as exc:
+            except (OSError, UnicodeDecodeError) as exc:
                 raise QueryFileError(query, exc) from exc
 
     def _query_file(self, query: ServiceDiscoveryQuery) -> _QueryFile:

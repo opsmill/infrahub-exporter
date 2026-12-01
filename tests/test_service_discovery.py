@@ -251,6 +251,13 @@ class QueryFileTests(unittest.IsolatedAsyncioTestCase):
     """When the exporter reads the query file of a discovery query."""
 
     def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = patch(
+            "infrahub_exporter.service_discovery.time",
+            Mock(monotonic=self.clock, time=time.time),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "devices.gql"
@@ -267,7 +274,8 @@ class QueryFileTests(unittest.IsolatedAsyncioTestCase):
     async def refresh(self) -> str:
         """Refresh the query and return the query text sent to Infrahub."""
         self.client.execute_graphql.reset_mock()
-        await self.manager._refresh(self.query)
+        self.clock.now += self.query.refresh_interval_seconds
+        await self.manager.get_targets(self.query)
         return str(self.client.execute_graphql.await_args.kwargs["query"])
 
     def rewrite(self, text: str, keep_version: bool = False) -> None:
@@ -284,6 +292,20 @@ class QueryFileTests(unittest.IsolatedAsyncioTestCase):
             self.manager.load([self.query])
         self.assertIn(str(self.path), str(ctx.exception))
         self.assertEqual(ctx.exception.query_name, "devices")
+
+    def test_file_that_is_not_utf8_at_startup_raises_query_file_error(self) -> None:
+        self.path.write_bytes(b"query \xff")
+        with self.assertRaises(QueryFileError):
+            self.manager.load([self.query])
+
+    async def test_changed_file_that_is_not_utf8_keeps_the_version_read_before(
+        self,
+    ) -> None:
+        self.manager.load([self.query])
+        self.path.write_bytes(b"query \xff" + b" " * len(QUERY))
+        with self.assertLogs("infrahub-sidecar", "WARNING") as logs:
+            self.assertEqual(await self.refresh(), QUERY)
+        self.assertIn("using the version read before", logs.output[0])
 
     async def test_unchanged_file_is_not_read_again(self) -> None:
         self.manager.load([self.query])

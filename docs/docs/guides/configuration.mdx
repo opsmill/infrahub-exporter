@@ -138,7 +138,7 @@ When a query has a key that is not in this list, for example a misspelled key, t
 
 The exporter also does not start when:
 
-- the query file of a query cannot be read. The error names the file.
+- the query file of a query cannot be read, or is not UTF-8 text. The error names the file. Earlier versions started and answered HTTP 503 for that query. Fix the path in `file_path`, or remove the query.
 - the name of a query cannot be an endpoint path: it is empty, for example for the file `.devices.gql`, or it contains `/`, `?`, `#`, `{`, `}` or a control character. Set `name` for that query.
 - two queries have the same name, for example `site-a/devices.gql` and `site-b/devices.gql` without `name`. The error names the duplicated name. Set `name` on one of the two queries.
 
