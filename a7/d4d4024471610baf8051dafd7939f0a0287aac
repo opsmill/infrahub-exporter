@@ -1,0 +1,31 @@
+infrahub_exporter/service_discovery.py
+  s_9f865696981d7a::t_965fcc3035c4eb 25-70,84-86,97-116,186-187,189
+tests/test_service_discovery.py
+  s_9f865696981d7a::t_f9f2075d6fb079 2,23,250-307
+  s_9f865696981d7a::t_6d382e98c7d780 308-309
+tests/test_shutdown.py
+  s_9f865696981d7a::t_f9f2075d6fb079 103-126
+infrahub_exporter/main.py
+  s_9f865696981d7a::t_965fcc3035c4eb 26-30,99-102,236-240
+  s_9f865696981d7a::t_b9e9baef6e4603 90
+AGENTS.md
+  s_9f865696981d7a::t_b9e9baef6e4603 86-87
+docs/docs/guides/configuration.mdx
+  s_9f865696981d7a::t_b9e9baef6e4603 128,141,172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7d4d4024471610baf8051dafd7939f0a0287aac",
+  "prompts": {},
+  "sessions": {
+    "s_9f865696981d7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2712553c-de10-4386-b6d4-8db51245a566",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <bkohler@bearchitek.com>"
+    }
+  }
+}
