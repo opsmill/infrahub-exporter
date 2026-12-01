@@ -1,0 +1,22 @@
+infrahub_exporter/metrics_exporter.py
+  s_9f865696981d7a::t_9ceef0da45aeb1 76,214-219
+tests/test_metrics_exporter.py
+  s_9f865696981d7a::t_39e640942ec65d 247-271,273
+  s_9f865696981d7a::t_9cc81a2d56518c 272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0e5a95b7879d9ebaa1df9544476b2eea002ca818",
+  "prompts": {},
+  "sessions": {
+    "s_9f865696981d7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2712553c-de10-4386-b6d4-8db51245a566",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <bkohler@bearchitek.com>"
+    }
+  }
+}
