@@ -87,7 +87,7 @@ class ExporterApp:
 
     Built from the settings and an Infrahub client. It owns the Prometheus
     registry that the metrics endpoint reads, so two instances do not share
-    state. Raises `QueryFileError` when a discovery query file cannot be read.
+    state. Raises `QueryFileError` when no discovery query file can be read.
     """
 
     def __init__(self, settings: SidecarSettings, client: InfrahubClient) -> None:

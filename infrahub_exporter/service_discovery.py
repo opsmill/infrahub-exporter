@@ -23,16 +23,11 @@ class TargetsUnavailable(Exception):
 
 
 class QueryFileError(Exception):
-    """The query file of a discovery query cannot be read at startup."""
+    """No query file of the discovery queries can be read at startup."""
 
-    def __init__(
-        self, query: ServiceDiscoveryQuery, error: OSError | UnicodeDecodeError
-    ) -> None:
-        super().__init__(
-            f"Cannot read the query file {query.file_path!r} of discovery query "
-            f"'{query.name}': {error}"
-        )
-        self.query_name = query.name
+    def __init__(self, errors: list[str]) -> None:
+        super().__init__("Cannot read any discovery query file: " + "; ".join(errors))
+        self.errors = errors
 
 
 class _QueryFile:
@@ -102,15 +97,27 @@ class ServiceDiscoveryManager:
     def load(self, queries: list[ServiceDiscoveryQuery]) -> None:
         """Read the query file of each discovery query.
 
-        Raises `QueryFileError` for the first file that cannot be read. After
-        this, a refresh reads a file again only when it changed.
+        A query whose file cannot be read is logged as an error, and its
+        endpoint answers HTTP 503 until a refresh can read the file. Raises
+        `QueryFileError` when no file can be read, because no query could be
+        served. After this, a refresh reads a file again only when it changed.
         """
+        errors: list[str] = []
         for query in queries:
-            query_file = self._query_file(query)
             try:
-                query_file.text()
+                self._query_file(query).text()
             except (OSError, UnicodeDecodeError) as exc:
-                raise QueryFileError(query, exc) from exc
+                errors.append(
+                    f"query file {query.file_path!r} of discovery query "
+                    f"'{query.name}': {exc}"
+                )
+        if errors and len(errors) == len(queries):
+            raise QueryFileError(errors)
+        for error in errors:
+            logger.error(
+                f"Cannot read the {error}. Its endpoint answers HTTP 503 until "
+                "the file can be read."
+            )
 
     def _query_file(self, query: ServiceDiscoveryQuery) -> _QueryFile:
         query_file = self._files.get(query.name)

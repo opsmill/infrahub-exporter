@@ -138,9 +138,11 @@ When a name contains other characters than letters, digits, `-` and `_`, for exa
 
 When a query has a key that is not in this list, for example a misspelled key, the exporter ignores the key and logs a warning that names it. Earlier versions of this guide showed `endpoint_path`, which never had an effect: the exporter logs a warning for it too. Remove it, and set `name` to change the endpoint.
 
+When the query file of a query cannot be read at startup, but the file of another query can, the exporter starts and logs an error that names the file. The endpoint of that query answers HTTP 503 until a refresh can read the file, so Prometheus keeps its current targets. Earlier versions answered HTTP 200 with an empty list, so Prometheus removed the targets of that job. Fix the path in `file_path`, or remove the query.
+
 The exporter also does not start when:
 
-- the query file of a query cannot be read, or is not UTF-8 text. The error names the file. Earlier versions started and answered that query with HTTP 200 and an empty list, so Prometheus removed its targets. Fix the path in `file_path`, or remove the query.
+- no query file can be read, for example because the only query has a wrong `file_path`. A file that is not UTF-8 text counts as unreadable. The error names each file.
 - the name of a query cannot be an endpoint path: it is empty, for example for the file `.devices.gql`, or it contains `/`, `?`, `#`, `{`, `}` or a control character. Set `name` for that query.
 - two queries have the same name, for example `site-a/devices.gql` and `site-b/devices.gql` without `name`. The error names the duplicated name. Set `name` on one of the two queries.
 

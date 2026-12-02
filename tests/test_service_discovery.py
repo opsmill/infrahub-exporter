@@ -286,12 +286,44 @@ class QueryFileTests(unittest.IsolatedAsyncioTestCase):
         else:
             os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
 
-    def test_unreadable_file_at_startup_raises_query_file_error(self) -> None:
+    def test_unreadable_file_of_the_only_query_raises_query_file_error(self) -> None:
         self.path.unlink()
         with self.assertRaises(QueryFileError) as ctx:
             self.manager.load([self.query])
         self.assertIn(str(self.path), str(ctx.exception))
-        self.assertEqual(ctx.exception.query_name, "devices")
+
+    def test_no_readable_file_among_several_queries_raises(self) -> None:
+        self.path.unlink()
+        other = ServiceDiscoveryQuery(
+            file_path=str(self.path.with_name("sites.gql")), target_field="id"
+        )
+        with self.assertRaises(QueryFileError) as ctx:
+            self.manager.load([self.query, other])
+        self.assertEqual(len(ctx.exception.errors), 2)
+
+    async def test_unreadable_file_among_several_queries_is_unavailable(
+        self,
+    ) -> None:
+        missing = ServiceDiscoveryQuery(
+            file_path=str(self.path.with_name("sites.gql")),
+            target_field="address.value",
+        )
+        with self.assertLogs("infrahub-sidecar", "ERROR") as logs:
+            self.manager.load([self.query, missing])
+        self.assertIn("sites.gql", logs.output[0])
+        self.assertIn("HTTP 503", logs.output[0])
+
+        self.assertEqual(
+            await self.manager.get_targets(self.query), target_groups("10.0.0.1")
+        )
+        with self.assertRaises(TargetsUnavailable):
+            await self.manager.get_targets(missing)
+
+        # Once the file exists, the next refresh reads it.
+        Path(missing.file_path).write_text(QUERY)
+        self.assertEqual(
+            await self.manager.get_targets(missing), target_groups("10.0.0.1")
+        )
 
     def test_file_that_is_not_utf8_at_startup_raises_query_file_error(self) -> None:
         self.path.write_bytes(b"query \xff")

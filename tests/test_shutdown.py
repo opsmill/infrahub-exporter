@@ -123,4 +123,4 @@ class StartupTests(unittest.TestCase):
                 timeout=30,
             )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("Cannot read the query file", result.stdout)
+        self.assertIn("Cannot read any discovery query file", result.stdout)
