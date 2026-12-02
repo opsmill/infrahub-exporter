@@ -233,6 +233,26 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.clock.now += 3600
             self.assertEqual(await manager.get_targets(query), first)
 
+    async def test_response_without_edges_keeps_last_good_target_groups(
+        self,
+    ) -> None:
+        with discovery_query() as query:
+            manager, _ = self.manager(
+                devices_response("192.0.2.1"), {"InfraDevice": {"count": 0}}
+            )
+            first = await manager.get_targets(query)
+
+            self.clock.now += 3600
+            self.assertEqual(await manager.get_targets(query), first)
+
+    async def test_response_without_edges_before_any_success_is_unavailable(
+        self,
+    ) -> None:
+        with discovery_query() as query:
+            manager, _ = self.manager({"InfraDevice": {"count": 0}})
+            with self.assertRaises(TargetsUnavailable):
+                await manager.get_targets(query)
+
     async def test_zero_matching_nodes_is_a_success(self) -> None:
         with discovery_query(refresh_interval_seconds=60) as query:
             manager, client = self.manager(
@@ -493,14 +513,22 @@ class TargetGroupConversionTests(unittest.IsolatedAsyncioTestCase):
             targets[0]["labels"], {"plain": "a,1,True", "attrs": "b", **meta(0)}
         )
 
-    async def test_blocks_without_edges_are_skipped(self) -> None:
-        response = {
-            "count": 3,
-            "InfraSite": {"edges": None},
-            "InfraDevice": {"edges": [{"node": {"id": "device-0", "address": "x"}}]},
-        }
-        targets = await self.convert(response, target_field="address")
-        self.assertEqual(targets, [{"targets": ["x"], "labels": meta(0)}])
+    async def test_response_without_edges_list_is_rejected(self) -> None:
+        devices = {"edges": [{"node": {"id": "device-0", "address": "x"}}]}
+        for response in (
+            {},
+            {"count": 3, "InfraDevice": devices},
+            {"InfraSite": {"edges": None}, "InfraDevice": devices},
+            {"InfraDevice": {"count": 1}},
+        ):
+            with self.subTest(response=response), self.assertRaises(ValueError):
+                await self.convert(response, target_field="address")
+
+    async def test_empty_edges_list_gives_no_target_groups(self) -> None:
+        targets = await self.convert(
+            {"InfraDevice": {"edges": []}}, target_field="address"
+        )
+        self.assertEqual(targets, [])
 
     async def test_every_block_with_edges_gives_target_groups(self) -> None:
         response = {

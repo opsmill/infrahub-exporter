@@ -212,10 +212,10 @@ class MetricsExporter:
         try:
             rows = await self._poller.poll(kp)
         except SchemaNotFoundError:
-            # The kind exports no rows, but the poll does not count as a
-            # success, so the status gauge shows that the kind is not read.
+            # A failed poll, like any other: the kind keeps its last good rows,
+            # which a schema change in progress must not erase, and the status
+            # gauge shows that the kind is not read.
             logger.error(f"Schema not found for kind '{kp.kind}'")
-            self._rows[kp.kind] = []
             return
         except Exception as exc:
             logger.error(f"Error fetching items for kind '{kp.kind}': {exc}")

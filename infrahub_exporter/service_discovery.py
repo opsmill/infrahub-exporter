@@ -209,14 +209,19 @@ def target_groups(
     """Convert the GraphQL response of a discovery query to target groups.
 
     Each node under the `edges` of a top-level block gives one target group,
-    unless its target field has no value. Blocks without `edges` are skipped.
-    Raises when the response does not have the expected shape.
+    unless its target field has no value. Raises ValueError when the response
+    has no block, or a block without an `edges` list: returning no target
+    groups for it would make Prometheus remove every target of the job.
     """
+    if not response:
+        raise ValueError("the response has no top-level block")
     targets: list[dict[str, Any]] = []
     for kind_name, data_block in response.items():
         edges = data_block.get("edges") if isinstance(data_block, dict) else None
         if not isinstance(edges, list):
-            continue
+            raise ValueError(
+                f"the top-level block {kind_name!r} of the response has no 'edges' list"
+            )
 
         for edge in edges:
             node = edge.get("node", {})
