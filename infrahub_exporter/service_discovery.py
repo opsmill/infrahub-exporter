@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 from infrahub_sdk import InfrahubClient
 
-from .config import ServiceDiscoveryQuery
+from .config import ServiceDiscoveryQuery, split_field_path
 
 logger = logging.getLogger(name="infrahub-sidecar")
 
@@ -58,8 +58,6 @@ class ServiceDiscoveryManager:
         Raises `TargetsUnavailable` when the refresh fails and no earlier
         refresh of this query succeeded.
         """
-        if not query.name:
-            return []
         name = query.name
 
         cached = self._cache.get(name)
@@ -90,7 +88,7 @@ class ServiceDiscoveryManager:
 
     async def _refresh(self, query: ServiceDiscoveryQuery) -> list[dict[str, Any]]:
         """Fetch fresh target groups, or fall back to the last good ones."""
-        name = query.name or ""
+        name = query.name
         try:
             targets = await self._fetch_and_transform(query)
         except Exception as exc:
@@ -177,7 +175,7 @@ def _extract_field(node: dict[str, Any], path_expr: str) -> str | None:
     path: on relationship edges it joins the peers' `name.value`, on a list it
     joins the items or their `value`, with commas.
     """
-    parts = path_expr.split(".")
+    parts = split_field_path(path_expr)
     current: Any = node
 
     for part in parts:

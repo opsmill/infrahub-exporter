@@ -35,7 +35,6 @@ service_discovery:
   queries:
     - name: "devices"
       file_path: "./examples/queries/devices.gql"
-      endpoint_path: "devices"
       refresh_interval_seconds: 60
       target_field: "primary_address.node.address.ip"
       label_mappings:

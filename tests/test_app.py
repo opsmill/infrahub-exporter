@@ -166,3 +166,56 @@ class ExporterStatusMetricsTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(
                 f'{self.SD}{{query="devices"}}', (await get(app, "/metrics")).text
             )
+
+    async def test_configured_query_name_sets_endpoint_and_status_label(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            query_file = Path(directory) / "devices.gql"
+            query_file.write_text("query { InfraDevice { edges { node { id } } } }")
+            query = ServiceDiscoveryQuery(
+                file_path=str(query_file), target_field="id", name="routers"
+            )
+            client = Mock()
+            client.execute_graphql = AsyncMock(
+                return_value={"InfraDevice": {"edges": [{"node": {"id": "r1"}}]}}
+            )
+            app = ExporterApp(
+                settings=SidecarSettings(
+                    infrahub=InfrahubConfig(token="test"),
+                    exporters=ExportersConfig(
+                        prometheus=PrometheusConfig(enabled=True, exporter_metrics=True)
+                    ),
+                    service_discovery=ServiceDiscoveryConfig(
+                        enabled=True, queries=[query]
+                    ),
+                ),
+                client=client,
+            )
+
+            self.assertEqual((await get(app, "/sd/devices")).status_code, 404)
+            response = await get(app, "/sd/routers")
+            self.assertEqual(response.json()[0]["targets"], ["r1"])
+            self.assertIn(
+                f'{self.SD}{{query="routers"}}', (await get(app, "/metrics")).text
+            )
+
+    async def test_query_name_with_a_space_is_served_url_encoded(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            query_file = Path(directory) / "my devices.gql"
+            query_file.write_text("query { InfraDevice { edges { node { id } } } }")
+            query = ServiceDiscoveryQuery(file_path=str(query_file), target_field="id")
+            client = Mock()
+            client.execute_graphql = AsyncMock(
+                return_value={"InfraDevice": {"edges": [{"node": {"id": "r1"}}]}}
+            )
+            app = ExporterApp(
+                settings=SidecarSettings(
+                    infrahub=InfrahubConfig(token="test"),
+                    service_discovery=ServiceDiscoveryConfig(
+                        enabled=True, queries=[query]
+                    ),
+                ),
+                client=client,
+            )
+
+            response = await get(app, "/sd/my%20devices")
+            self.assertEqual(response.json()[0]["targets"], ["r1"])

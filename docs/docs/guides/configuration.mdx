@@ -112,9 +112,7 @@ Define your queries and how to map fields into target labels:
 service_discovery:
   enabled: true
   queries:
-    - name: "devices"
-      file_path: "./queries/devices.gql"
-      endpoint_path: "devices"
+    - file_path: "./queries/devices.gql"
       refresh_interval_seconds: 60
       target_field: "primary_address.node.address.ip"
       label_mappings:
@@ -122,9 +120,38 @@ service_discovery:
         "location": "site.node.name.value"
         "role": "role.value"
         "platform": "platform.node.name.value"
+        "tags": "tags[]"
 ```
 
-The exporter takes the name of each query from its file name without the extension: `./queries/devices.gql` gives the endpoint `/sd/devices`. The exporter does not start when two queries have the same file name, for example `site-a/devices.gql` and `site-b/devices.gql`, and the error names the duplicated name. Earlier versions started, but served only the first of the two queries.
+### Keys of a discovery query
+
+- `file_path` (required): the file that holds the GraphQL query. A relative path is relative to the directory that the exporter runs in. The exporter reads the file at each refresh.
+- `target_field` (required): the [field path](#field-paths) of the target address in each node.
+- `port_field`: the field path of a port. When the node has a value for it, the target is `<address>:<port>`.
+- `label_mappings`: the labels of each target group, as label name and field path.
+- `refresh_interval_seconds`: the minimum time between two refreshes of the query, 60 by default.
+- `name`: the name of the query, which sets its endpoint `/sd/<name>` and the `query` label of the status gauge. By default, the exporter takes the file name up to its first dot: `./queries/devices.gql` gives `devices`.
+
+When a name contains other characters than letters, digits, `-` and `_`, for example `my devices`, the exporter serves it and logs a warning: Prometheus must request the endpoint URL-encoded, such as `/sd/my%20devices`.
+
+When a query has a key that is not in this list, for example a misspelled key, the exporter ignores the key and logs a warning that names it. Earlier versions of this guide showed `endpoint_path`, which never had an effect: the exporter logs a warning for it too. Remove it, and set `name` to change the endpoint.
+
+The exporter also does not start when:
+
+- the name of a query cannot be an endpoint path: it is empty, for example for the file `.devices.gql`, or it contains `/`, `?`, `#`, `{`, `}` or a control character. Set `name` for that query.
+- two queries have the same name, for example `site-a/devices.gql` and `site-b/devices.gql` without `name`. The error names the duplicated name. Set `name` on one of the two queries.
+
+Earlier versions ignored `name` and always used the file name. If your configuration sets a `name` that differs from the file name, the endpoint of the query moves to `/sd/<name>`, and the `query` label of `infrahub_exporter_sd_last_success_timestamp_seconds` changes with it. Update the `http_sd_configs` URL of Prometheus and any alert rule on that label, or remove `name` to keep the endpoint.
+
+### Field paths
+
+A field path selects a value in each node of the query response. Its parts are separated by dots, and the exporter reads them in order:
+
+- A part reads the field of that name. When the current value is a relationship with a `node`, the part is read from that node, so `site.name.value` and `site.node.name.value` select the same value.
+- When the path ends at an attribute, such as `role`, the exporter uses its `value`.
+- A part that ends with `[]` reads every item and joins the values with commas. On a relationship with `edges`, it reads the `name.value` of each peer. On a list, it reads each item, or the `value` of each item. This part ends the path: the exporter ignores any part after it and logs a warning at startup.
+
+The exporter does not start when a field path has an empty part, such as `a..b`, or a part that contains `[` or `]` other than a final `[]`.
 
 When `target_field` or a label mapping ends at an attribute that has no value, the exporter treats the value as missing: it leaves out the node when the target has no value, and leaves out the label when a label has no value. Earlier versions used the text `None` as the value.
 

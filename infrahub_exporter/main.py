@@ -72,8 +72,6 @@ class _StatusCollector(Collector):
                 labels=["query"],
             )
             for query in self.app.settings.service_discovery.queries:
-                if not query.name:
-                    continue
                 refreshed_at = self.app.sd_manager.last_refresh_success(query.name)
                 if refreshed_at is not None:
                     sd.add_metric([query.name], refreshed_at)
