@@ -45,9 +45,10 @@ uv run python -m infrahub_exporter.main --config examples/config.yml
 # Format the code
 uv run ruff format .
 
-# Check the code and the formatting, as the continuous integration workflow does
+# Check the code, the formatting and the types, as the continuous integration workflow does
 uv run ruff check .
 uv run ruff format --check --diff
+uv run mypy .
 
 # Run the unit tests (no network, no Docker)
 uv run pytest -q
@@ -55,19 +56,20 @@ uv run pytest -q
 # Run the integration tests (Docker required)
 uv run --group integration pytest tests/integration -m integration
 
-# Check the YAML files
-yamllint -s .
+# Check the YAML and Markdown files
+uv run yamllint -s .
+markdownlint "**/*.{md,mdx}" --ignore "**/node_modules/**"
 
 # Build the documentation site (run `npm install` in docs/ first)
 cd docs && npm run build
 ```
 
-Run the Ruff checks and the unit tests before each commit.
+Run the Ruff checks, mypy and the unit tests before each commit.
 
 `tasks.py` defines Invoke tasks (`format`, `lint`, `lint-ruff`, `lint-mypy`, `lint-yaml`,
-`docs`). Invoke, mypy and yamllint are not in a dependency group of `pyproject.toml`, so
-`uv run invoke ...` does not work after `uv sync` alone. The continuous integration workflow
-installs yamllint and Invoke with pip, and does not run mypy.
+`lint-markdown`, `docs`). Invoke, mypy and yamllint are in the `dev` dependency group, so
+`uv run invoke ...` works after `uv sync`. markdownlint is a Node.js tool
+(`npm install -g markdownlint-cli`).
 
 ## Architecture
 

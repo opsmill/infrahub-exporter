@@ -1,11 +1,11 @@
 import asyncio
-import time
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
 from infrahub_sdk import InfrahubClient
+from pydantic import BaseModel
 
 from .config import ServiceDiscoveryQuery
 
@@ -16,9 +16,7 @@ class TargetsUnavailable(Exception):
     """A discovery query has failed and has no last good target groups to serve."""
 
     def __init__(self, query_name: str) -> None:
-        super().__init__(
-            f"No target groups available for discovery query '{query_name}'"
-        )
+        super().__init__(f"No target groups available for discovery query '{query_name}'")
         self.query_name = query_name
 
 
@@ -63,10 +61,7 @@ class ServiceDiscoveryManager:
         name = query.name
 
         cached = self._cache.get(name)
-        if (
-            cached
-            and time.monotonic() - cached.timestamp < query.refresh_interval_seconds
-        ):
+        if cached and time.monotonic() - cached.timestamp < query.refresh_interval_seconds:
             logger.debug(f"Returning cached SD for '{name}'")
             return cached.targets
 
@@ -79,9 +74,7 @@ class ServiceDiscoveryManager:
         # for the other callers waiting on it.
         return await asyncio.shield(task)
 
-    def _forget_inflight(
-        self, name: str, done: "asyncio.Task[list[dict[str, Any]]]"
-    ) -> None:
+    def _forget_inflight(self, name: str, done: "asyncio.Task[list[dict[str, Any]]]") -> None:
         if self._inflight.get(name) is done:
             del self._inflight[name]
         if not done.cancelled():
@@ -96,25 +89,16 @@ class ServiceDiscoveryManager:
         except Exception as exc:
             last_good = self._cache.get(name)
             if last_good is None:
-                logger.error(
-                    f"SD '{name}' refresh failed and no earlier refresh succeeded: {exc}"
-                )
+                logger.error(f"SD '{name}' refresh failed and no earlier refresh succeeded: {exc}")
                 raise TargetsUnavailable(name) from exc
             age = time.monotonic() - last_good.timestamp
-            logger.warning(
-                f"SD '{name}' refresh failed, serving last good target groups "
-                f"from {age:.0f}s ago: {exc}"
-            )
+            logger.warning(f"SD '{name}' refresh failed, serving last good target groups from {age:.0f}s ago: {exc}")
             return last_good.targets
 
-        self._cache[name] = CachedTargets(
-            timestamp=time.monotonic(), fetched_at=time.time(), targets=targets
-        )
+        self._cache[name] = CachedTargets(timestamp=time.monotonic(), fetched_at=time.time(), targets=targets)
         return targets
 
-    async def _fetch_and_transform(
-        self, query: ServiceDiscoveryQuery
-    ) -> list[dict[str, Any]]:
+    async def _fetch_and_transform(self, query: ServiceDiscoveryQuery) -> list[dict[str, Any]]:
         """Load GQL file, execute, and format response for Prometheus.
 
         Raises on any failure: unreadable query file, GraphQL error, or a
@@ -184,11 +168,7 @@ class ServiceDiscoveryManager:
             # Standard nested access or GraphQL node unwrapping
             if isinstance(current, dict) and part in current:
                 current = current[part]
-            elif (
-                isinstance(current, dict)
-                and "node" in current
-                and part in current["node"]
-            ):
+            elif isinstance(current, dict) and "node" in current and part in current["node"]:
                 current = current["node"][part]
             else:
                 return None

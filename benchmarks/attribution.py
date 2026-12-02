@@ -12,12 +12,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from infrahub_testcontainers import __version__ as testcontainers_version
-from infrahub_testcontainers.container import (
-    PROJECT_ENV_VARIABLES,
-    InfrahubDockerCompose,
-)
-
 from compare import (
     BASELINE_REF,
     ROOT,
@@ -27,23 +21,22 @@ from compare import (
     seed,
     summarize,
 )
+from infrahub_testcontainers import __version__ as testcontainers_version
+from infrahub_testcontainers.container import (
+    PROJECT_ENV_VARIABLES,
+    InfrahubDockerCompose,
+)
 
 
-def report(
-    runs: list[dict[str, Any]], nodes: int, rounds: int, baseline_ref: str
-) -> str:
+def report(runs: list[dict[str, Any]], nodes: int, rounds: int, baseline_ref: str) -> str:
     variants = ("baseline", "sdk_only", "current")
     for scenario in ("scalar", "related"):
         digests = {run[scenario]["labels_digest"] for run in runs}
         if len(digests) != 1 or any(run[scenario]["nodes"] != nodes for run in runs):
             raise AssertionError(f"{scenario} outputs do not match across variants")
 
-    baseline_version = next(
-        run["sdk_version"] for run in runs if run["variant"] == "baseline"
-    )
-    current_version = next(
-        run["sdk_version"] for run in runs if run["variant"] == "current"
-    )
+    baseline_version = next(run["sdk_version"] for run in runs if run["variant"] == "baseline")
+    current_version = next(run["sdk_version"] for run in runs if run["variant"] == "current")
     lines = [
         "# Metric polling performance attribution",
         "",
@@ -56,8 +49,10 @@ def report(
         f"- Current: working-tree exporter and SDK {current_version}",
         "- All variants returned identical labels and node counts.",
         f"- The new exporter is not run with SDK {baseline_version}: it requires an SDK that accepts `only=`.",
-        f"- Service discovery is excluded because the committed exporter passes an argument that SDK {current_version} does not accept.",
-        "- The SDK-only pair also uses different transitive dependencies from the two frozen environments; its timing difference is not attributable to the SDK package alone.",
+        "- Service discovery is excluded because the committed exporter passes an argument that "
+        f"SDK {current_version} does not accept.",
+        "- The SDK-only pair also uses different transitive dependencies from the two frozen "
+        "environments; its timing difference is not attributable to the SDK package alone.",
         "",
         "| Workload | Variant | p50 ms | p95 ms | GraphQL requests | Response KiB |",
         "| --- | --- | ---: | ---: | ---: | ---: |",
@@ -84,14 +79,10 @@ def main() -> None:
     parser.add_argument("--nodes", type=int, default=40)
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--baseline-ref", default=BASELINE_REF)
-    parser.add_argument(
-        "--output", type=Path, default=ROOT / "benchmarks" / "results" / "attribution"
-    )
+    parser.add_argument("--output", type=Path, default=ROOT / "benchmarks" / "results" / "attribution")
     args = parser.parse_args()
     prepare_docker()
-    with tempfile.TemporaryDirectory(
-        prefix="infrahub-exporter-attribution-"
-    ) as temporary:
+    with tempfile.TemporaryDirectory(prefix="infrahub-exporter-attribution-") as temporary:
         directory = Path(temporary)
         baseline = directory / "baseline"
         baseline.mkdir()
@@ -124,9 +115,7 @@ def main() -> None:
             )
             runs = [
                 run_worker(
-                    python=baseline_python
-                    if variant == "baseline"
-                    else Path(sys.executable),
+                    python=baseline_python if variant == "baseline" else Path(sys.executable),
                     source=baseline if variant in ("baseline", "sdk_only") else ROOT,
                     variant=variant,
                     address=address,
@@ -144,9 +133,7 @@ def main() -> None:
     markdown = report(runs, args.nodes, args.rounds, args.baseline_ref)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.with_suffix(".md").write_text(markdown, encoding="utf-8")
-    args.output.with_suffix(".json").write_text(
-        json.dumps(runs, indent=2) + "\n", encoding="utf-8"
-    )
+    args.output.with_suffix(".json").write_text(json.dumps(runs, indent=2) + "\n", encoding="utf-8")
     print(markdown)
 
 

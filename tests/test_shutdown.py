@@ -27,12 +27,7 @@ def wait_for_health(port: int, timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            if (
-                httpx.get(
-                    f"http://127.0.0.1:{port}/", timeout=0.5, trust_env=False
-                ).text
-                == "OK"
-            ):
+            if httpx.get(f"http://127.0.0.1:{port}/", timeout=0.5, trust_env=False).text == "OK":
                 return
         except httpx.TransportError:
             pass

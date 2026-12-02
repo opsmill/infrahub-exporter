@@ -1,7 +1,7 @@
 import os
-import yaml
 from typing import Any
 
+import yaml
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings
 
@@ -32,10 +32,7 @@ class MetricsConfig(BaseModel):
                 duplicates.append(entry.kind)
             seen.add(entry.kind)
         if duplicates:
-            raise ValueError(
-                "each kind may appear only once in metrics.kind; "
-                f"duplicated: {', '.join(duplicates)}"
-            )
+            raise ValueError(f"each kind may appear only once in metrics.kind; duplicated: {', '.join(duplicates)}")
         return kinds
 
 
@@ -43,29 +40,21 @@ class MetricsConfig(BaseModel):
 class InfrahubConfig(BaseModel):
     """Configuration for Infrahub connection."""
 
-    address: str = Field(
-        default="http://localhost:8000", description="Infrahub API base URL"
-    )
+    address: str = Field(default="http://localhost:8000", description="Infrahub API base URL")
     token: str = Field(..., description="Bearer token for Infrahub authentication")
     branch: str = Field(default="main", description="Git branch or version to query")
 
 
 # --- Exporters Configuration ---
-_FASTAPI_PATHS = frozenset(
-    {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
-)
+_FASTAPI_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
 """Paths of the API documentation routes that FastAPI adds by default."""
 
 
 class PrometheusConfig(BaseModel):
     """Configuration for Prometheus exporter."""
 
-    enabled: bool = Field(
-        default=False, description="Enable Prometheus metrics endpoint"
-    )
-    metrics_path: str = Field(
-        default="/metrics", description="HTTP path for metrics exposure"
-    )
+    enabled: bool = Field(default=False, description="Enable Prometheus metrics endpoint")
+    metrics_path: str = Field(default="/metrics", description="HTTP path for metrics exposure")
     exporter_metrics: bool = Field(
         default=False,
         description=(
@@ -81,32 +70,20 @@ class PrometheusConfig(BaseModel):
         if not path.startswith("/"):
             raise ValueError(f"metrics_path must start with '/': {path!r}")
         if path == "/" or path == "/sd" or path.startswith("/sd/"):
-            raise ValueError(
-                f"metrics_path {path!r} is used by the health check or by "
-                "service discovery"
-            )
+            raise ValueError(f"metrics_path {path!r} is used by the health check or by service discovery")
         # FastAPI registers these routes before the metrics endpoint, so they
         # would answer instead of it.
         if path in _FASTAPI_PATHS:
-            raise ValueError(
-                f"metrics_path {path!r} is used by the API documentation of the "
-                "HTTP server"
-            )
+            raise ValueError(f"metrics_path {path!r} is used by the API documentation of the HTTP server")
         return path
 
 
 class OTLPConfig(BaseModel):
     """Configuration for OTLP exporter."""
 
-    enabled: bool = Field(
-        default=False, description="Enable OpenTelemetry exporting via OTLP"
-    )
-    endpoint: str = Field(
-        default="http://otel-collector:4317", description="OTLP collector endpoint URL"
-    )
-    timeout_seconds: int = Field(
-        default=10, gt=0, description="Request timeout in seconds for OTLP exporter"
-    )
+    enabled: bool = Field(default=False, description="Enable OpenTelemetry exporting via OTLP")
+    endpoint: str = Field(default="http://otel-collector:4317", description="OTLP collector endpoint URL")
+    timeout_seconds: int = Field(default=10, gt=0, description="Request timeout in seconds for OTLP exporter")
 
 
 class ExportersConfig(BaseModel):
@@ -138,9 +115,7 @@ class ServiceDiscoveryConfig(BaseModel):
 
     @field_validator("queries")
     @classmethod
-    def _one_query_per_name(
-        cls, queries: list[ServiceDiscoveryQuery]
-    ) -> list[ServiceDiscoveryQuery]:
+    def _one_query_per_name(cls, queries: list[ServiceDiscoveryQuery]) -> list[ServiceDiscoveryQuery]:
         # The name, taken from the query file name, sets the /sd/<name> path
         # and the cache entry, so a second query with the same name would
         # never be served.
@@ -164,9 +139,7 @@ class SidecarSettings(BaseSettings):
 
     infrahub: InfrahubConfig
     exporters: ExportersConfig = Field(default_factory=ExportersConfig)
-    service_discovery: ServiceDiscoveryConfig = Field(
-        default_factory=ServiceDiscoveryConfig
-    )
+    service_discovery: ServiceDiscoveryConfig = Field(default_factory=ServiceDiscoveryConfig)
     metrics: MetricsConfig = Field(default_factory=MetricsConfig)
     poll_interval_seconds: int = Field(default=60, gt=1)
     listen_address: str = Field(default="0.0.0.0")

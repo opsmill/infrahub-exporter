@@ -140,17 +140,11 @@ async def measure_discovery(
 async def run(args: argparse.Namespace) -> dict[str, Any]:
     client = InfrahubClient(
         address=args.address,
-        config=Config(
-            api_token=os.environ["BENCH_INFRAHUB_TOKEN"], default_branch="main"
-        ),
+        config=Config(api_token=os.environ["BENCH_INFRAHUB_TOKEN"], default_branch="main"),
     )
     counter = RequestCounter(client)
-    scalar = await measure_metrics(
-        client=client, counter=counter, rounds=args.rounds, include=["name"]
-    )
-    related = await measure_metrics(
-        client=client, counter=counter, rounds=args.rounds, include=["name", "site"]
-    )
+    scalar = await measure_metrics(client=client, counter=counter, rounds=args.rounds, include=["name"])
+    related = await measure_metrics(client=client, counter=counter, rounds=args.rounds, include=["name", "site"])
     result = {
         "variant": args.variant,
         "sdk_version": infrahub_sdk.__version__,

@@ -4,6 +4,7 @@ extends: default
 ignore: |
   /.git
   /.github
+  /.venv
   /docs/node_modules
   /.venv
   # Spec Kit and agent tooling: installed by Spec Kit, not written by hand here,

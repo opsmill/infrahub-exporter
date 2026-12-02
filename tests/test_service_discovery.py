@@ -29,8 +29,7 @@ def devices_response(*addresses: str) -> dict[str, Any]:
     return {
         "InfraDevice": {
             "edges": [
-                {"node": {"id": f"device-{i}", "address": {"value": address}}}
-                for i, address in enumerate(addresses)
+                {"node": {"id": f"device-{i}", "address": {"value": address}}} for i, address in enumerate(addresses)
             ]
         }
     }
@@ -104,9 +103,7 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 "tags": [{"value": None}, {"value": "prod"}],
             }
             empty = {"id": "device-1", "address": {"value": None}}
-            manager, _ = self.manager(
-                {"InfraDevice": {"edges": [{"node": node}, {"node": empty}]}}
-            )
+            manager, _ = self.manager({"InfraDevice": {"edges": [{"node": node}, {"node": empty}]}})
 
             targets = await manager.get_targets(query)
 
@@ -175,17 +172,11 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with discovery_query(refresh_interval_seconds=60) as query:
-            manager, client = self.manager(
-                devices_response("192.0.2.1"), RuntimeError("Infrahub unavailable")
-            )
-            self.assertEqual(
-                await manager.get_targets(query), target_groups("192.0.2.1")
-            )
+            manager, client = self.manager(devices_response("192.0.2.1"), RuntimeError("Infrahub unavailable"))
+            self.assertEqual(await manager.get_targets(query), target_groups("192.0.2.1"))
 
             self.clock.now += 3600
-            self.assertEqual(
-                await manager.get_targets(query), target_groups("192.0.2.1")
-            )
+            self.assertEqual(await manager.get_targets(query), target_groups("192.0.2.1"))
             self.assertEqual(client.execute_graphql.await_count, 2)
 
     async def test_failure_before_any_success_raises_targets_unavailable(
@@ -197,9 +188,7 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 await manager.get_targets(query)
 
     async def test_unreadable_query_file_raises_targets_unavailable(self) -> None:
-        query = ServiceDiscoveryQuery(
-            file_path="/nonexistent/devices.gql", target_field="address.value"
-        )
+        query = ServiceDiscoveryQuery(file_path="/nonexistent/devices.gql", target_field="address.value")
         manager, client = self.manager()
         with self.assertRaises(TargetsUnavailable):
             await manager.get_targets(query)
@@ -207,16 +196,12 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failure_is_not_cached(self) -> None:
         with discovery_query(refresh_interval_seconds=60) as query:
-            manager, client = self.manager(
-                RuntimeError("Infrahub unavailable"), devices_response("192.0.2.1")
-            )
+            manager, client = self.manager(RuntimeError("Infrahub unavailable"), devices_response("192.0.2.1"))
             with self.assertRaises(TargetsUnavailable):
                 await manager.get_targets(query)
 
             # Same instant: a failure must not hold back the next attempt.
-            self.assertEqual(
-                await manager.get_targets(query), target_groups("192.0.2.1")
-            )
+            self.assertEqual(await manager.get_targets(query), target_groups("192.0.2.1"))
             self.assertEqual(client.execute_graphql.await_count, 2)
 
     async def test_unexpected_response_shape_counts_as_failure(self) -> None:
@@ -232,9 +217,7 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_zero_matching_nodes_is_a_success(self) -> None:
         with discovery_query(refresh_interval_seconds=60) as query:
-            manager, client = self.manager(
-                devices_response("192.0.2.1"), devices_response()
-            )
+            manager, client = self.manager(devices_response("192.0.2.1"), devices_response())
             await manager.get_targets(query)
 
             self.clock.now += 3600
@@ -245,9 +228,7 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ServiceDiscoveryRouteTests(unittest.IsolatedAsyncioTestCase):
-    async def request(
-        self, client: Mock, query: ServiceDiscoveryQuery
-    ) -> httpx.Response:
+    async def request(self, client: Mock, query: ServiceDiscoveryQuery) -> httpx.Response:
         app = ExporterApp(
             settings=SidecarSettings(
                 infrahub=InfrahubConfig(token="test"),
@@ -255,9 +236,7 @@ class ServiceDiscoveryRouteTests(unittest.IsolatedAsyncioTestCase):
             ),
             client=client,
         )
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app.http), base_url="http://test"
-        ) as http:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.http), base_url="http://test") as http:
             return await http.get(f"/sd/{query.name}")
 
     async def test_route_returns_503_when_no_target_groups_are_available(
@@ -277,21 +256,15 @@ class ServiceDiscoveryRouteTests(unittest.IsolatedAsyncioTestCase):
             other_file = Path(directory) / "devices.gql"
             other_file.write_text("query Other { InfraSite { edges { node { id } } } }")
             client = Mock()
-            client.execute_graphql = AsyncMock(
-                return_value=devices_response("192.0.2.1")
-            )
+            client.execute_graphql = AsyncMock(return_value=devices_response("192.0.2.1"))
             app = ExporterApp(
                 settings=SidecarSettings(
                     infrahub=InfrahubConfig(token="test"),
-                    service_discovery=ServiceDiscoveryConfig(
-                        enabled=True, queries=[query]
-                    ),
+                    service_discovery=ServiceDiscoveryConfig(enabled=True, queries=[query]),
                 ),
                 client=client,
             )
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app.http), base_url="http://test"
-            ) as http:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.http), base_url="http://test") as http:
                 response = await http.request(
                     "GET",
                     f"/sd/{query.name}",
@@ -305,12 +278,8 @@ class ServiceDiscoveryRouteTests(unittest.IsolatedAsyncioTestCase):
     async def test_route_returns_target_groups_with_refresh_header(self) -> None:
         with discovery_query(refresh_interval_seconds=30) as query:
             client = Mock()
-            client.execute_graphql = AsyncMock(
-                return_value=devices_response("192.0.2.1")
-            )
+            client.execute_graphql = AsyncMock(return_value=devices_response("192.0.2.1"))
             response = await self.request(client, query)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), target_groups("192.0.2.1"))
-            self.assertEqual(
-                response.headers["X-Prometheus-Refresh-Interval-Seconds"], "30"
-            )
+            self.assertEqual(response.headers["X-Prometheus-Refresh-Interval-Seconds"], "30")

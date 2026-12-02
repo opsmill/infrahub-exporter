@@ -4,18 +4,17 @@ import time
 from dataclasses import dataclass
 from typing import Any, Generator, Iterable
 
-from prometheus_client.core import GaugeMetricFamily
-from prometheus_client.registry import Collector, CollectorRegistry
-from opentelemetry import metrics as otel_metrics
-from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.metrics import CallbackOptions, Observation
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-
 from infrahub_sdk import InfrahubClient
 from infrahub_sdk.exceptions import FieldNotFoundError, SchemaNotFoundError
-from infrahub_sdk.node.relationship import RelationshipManager
 from infrahub_sdk.node.related_node import RelatedNode, RelatedNodeBase
+from infrahub_sdk.node.relationship import RelationshipManager
+from opentelemetry import metrics as otel_metrics
+from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+from opentelemetry.metrics import CallbackOptions, Observation
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+from prometheus_client.core import GaugeMetricFamily
+from prometheus_client.registry import Collector, CollectorRegistry
 
 from .config import MetricsKind, SidecarSettings
 
@@ -149,9 +148,7 @@ class _PrometheusCollector(Collector):
             if rows is None:
                 continue
             metric = InfoMetric.for_kind(kp)
-            family = GaugeMetricFamily(
-                metric.name, metric.description, labels=metric.label_names
-            )
+            family = GaugeMetricFamily(metric.name, metric.description, labels=metric.label_names)
             for row in rows:
                 family.add_metric(metric.label_values(row), 1)
             yield family
@@ -168,9 +165,7 @@ class _OtlpCallback:
         for row in self.exporter.label_rows(self.metric.kind) or []:
             yield Observation(
                 value=1,
-                attributes=dict(
-                    zip(self.metric.label_names, self.metric.label_values(row))
-                ),
+                attributes=dict(zip(self.metric.label_names, self.metric.label_values(row))),
             )
 
 
@@ -204,9 +199,7 @@ class MetricsExporter:
         A failure for one kind is logged and keeps that kind's last good rows;
         it does not stop the poll of the other kinds.
         """
-        await asyncio.gather(
-            *(self._poll_kind(kp) for kp in self.settings.metrics.kind)
-        )
+        await asyncio.gather(*(self._poll_kind(kp) for kp in self.settings.metrics.kind))
 
     async def _poll_kind(self, kp: MetricsKind) -> None:
         try:
