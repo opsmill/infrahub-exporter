@@ -6,6 +6,13 @@ ignore: |
   /.github
   /.venv
   /docs/node_modules
+  /.venv
+  # Spec Kit and agent tooling: installed by Spec Kit, not written by hand here,
+  # so it keeps its own formatting.
+  /.specify
+  /.agents
+  /.claude
+  /.codex
 
 rules:
   new-lines: disable

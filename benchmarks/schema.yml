@@ -1,0 +1,46 @@
+---
+version: "1.0"
+nodes:
+  - name: Site
+    namespace: Benchmark
+    label: Benchmark Site
+    default_filter: name__value
+    display_labels:
+      - name__value
+    human_friendly_id:
+      - name__value
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+
+  - name: Device
+    namespace: Benchmark
+    label: Benchmark Device
+    default_filter: name__value
+    display_labels:
+      - name__value
+    human_friendly_id:
+      - name__value
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+      - name: address
+        kind: Text
+      - name: description
+        kind: Text
+      - name: model
+        kind: Text
+      - name: role
+        kind: Text
+      - name: status
+        kind: Text
+      - name: note
+        kind: Text
+    relationships:
+      - name: site
+        peer: BenchmarkSite
+        kind: Attribute
+        cardinality: one
+        optional: false

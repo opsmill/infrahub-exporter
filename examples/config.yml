@@ -19,6 +19,8 @@ exporters:
   # -- Prometheus exporter configuration
   prometheus:
     enabled: true
+    # metrics_path: /metrics      # Path of the metrics endpoint
+    # exporter_metrics: false     # Export the time of the last successful poll and SD refresh
 
   # -- OTLP exporter configuration
   otlp:
