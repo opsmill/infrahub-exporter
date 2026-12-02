@@ -1,6 +1,6 @@
 import unittest
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from infrahub_sdk import InfrahubClient
 from infrahub_sdk.exceptions import FieldNotFoundError, SchemaNotFoundError
@@ -223,16 +223,17 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(exporter.label_rows("InfraSite"))
         self.assertEqual(len(exporter.label_rows("InfraDevice") or []), 1)
 
-    async def test_missing_schema_clears_previous_metrics(self) -> None:
+    async def test_missing_schema_keeps_previous_metrics(self) -> None:
         client = Mock()
         client.all = AsyncMock(side_effect=[[device_node()], SchemaNotFoundError(identifier="InfraDevice")])
         kind = MetricsKind(kind="InfraDevice")
         exporter = make_exporter(client, kind)
 
         await exporter.poll_once()
-        self.assertEqual(len(exporter.label_rows(kind.kind) or []), 1)
+        previous = exporter.label_rows(kind.kind)
+        self.assertEqual(len(previous or []), 1)
         await exporter.poll_once()
-        self.assertEqual(exporter.label_rows(kind.kind), [])
+        self.assertIs(exporter.label_rows(kind.kind), previous)
 
     async def test_missing_schema_is_not_a_successful_poll(self) -> None:
         client = Mock()
@@ -254,7 +255,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
 
         await exporter.poll_once()
 
-        self.assertEqual(exporter.label_rows(kind.kind), [])
+        self.assertIsNone(exporter.label_rows(kind.kind))
         self.assertIsNone(exporter.last_poll_success(kind.kind))
 
     async def test_unknown_include_field_keeps_other_labels(self) -> None:
@@ -361,6 +362,31 @@ class ExportAdapterTests(unittest.IsolatedAsyncioTestCase):
             dict(point.attributes or {}),
             {"id": "device-id", "hfid": "InfraDevice__router", "name": "router"},
         )
+
+    async def test_two_exporters_send_otlp_metrics_through_their_own_reader(
+        self,
+    ) -> None:
+        readers: list[InMemoryMetricReader] = []
+
+        def new_reader(otlp_exporter: object) -> InMemoryMetricReader:
+            readers.append(InMemoryMetricReader())
+            return readers[-1]
+
+        with (
+            patch("infrahub_exporter.metrics_exporter.OTLPMetricExporter"),
+            patch(
+                "infrahub_exporter.metrics_exporter.PeriodicExportingMetricReader",
+                side_effect=new_reader,
+            ),
+        ):
+            await (await self.polled_exporter()).start_otlp()
+            await (await self.polled_exporter()).start_otlp()
+
+        for reader in readers:
+            data = reader.get_metrics_data()
+            assert data is not None
+            metrics = data.resource_metrics[0].scope_metrics[0].metrics
+            self.assertEqual([m.name for m in metrics], ["infrahub_infradevice_info"])
 
     def test_otlp_callback_before_first_successful_poll(self) -> None:
         kind = MetricsKind(kind="InfraDevice")
