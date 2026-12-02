@@ -32,21 +32,15 @@ def make_app(client: Any, **prometheus: Any) -> ExporterApp:
     return ExporterApp(
         settings=SidecarSettings(
             infrahub=InfrahubConfig(token="test"),
-            exporters=ExportersConfig(
-                prometheus=PrometheusConfig(enabled=True, **prometheus)
-            ),
-            metrics=MetricsConfig(
-                kind=[MetricsKind(kind="InfraDevice", include=["name"])]
-            ),
+            exporters=ExportersConfig(prometheus=PrometheusConfig(enabled=True, **prometheus)),
+            metrics=MetricsConfig(kind=[MetricsKind(kind="InfraDevice", include=["name"])]),
         ),
         client=client,
     )
 
 
 async def get(app: ExporterApp, path: str) -> httpx.Response:
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app.http), base_url="http://test"
-    ) as http:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.http), base_url="http://test") as http:
         return await http.get(path)
 
 
@@ -122,16 +116,12 @@ class ExporterStatusMetricsTests(unittest.IsolatedAsyncioTestCase):
         client = device_client("router")
         app = make_app(client, exporter_metrics=True)
 
-        self.assertNotIn(
-            f'{self.POLL}{{kind="InfraDevice"}}', (await get(app, "/metrics")).text
-        )
+        self.assertNotIn(f'{self.POLL}{{kind="InfraDevice"}}', (await get(app, "/metrics")).text)
 
         await app.metrics.poll_once()
         first = app.metrics.last_poll_success("InfraDevice")
         assert first is not None
-        self.assertIn(
-            f'{self.POLL}{{kind="InfraDevice"}}', (await get(app, "/metrics")).text
-        )
+        self.assertIn(f'{self.POLL}{{kind="InfraDevice"}}', (await get(app, "/metrics")).text)
 
         client.all.side_effect = RuntimeError("Infrahub unavailable")
         await app.metrics.poll_once()
@@ -143,50 +133,32 @@ class ExporterStatusMetricsTests(unittest.IsolatedAsyncioTestCase):
             query_file.write_text("query { InfraDevice { edges { node { id } } } }")
             query = ServiceDiscoveryQuery(file_path=str(query_file), target_field="id")
             client = Mock()
-            client.execute_graphql = AsyncMock(
-                return_value={"InfraDevice": {"edges": []}}
-            )
+            client.execute_graphql = AsyncMock(return_value={"InfraDevice": {"edges": []}})
             app = ExporterApp(
                 settings=SidecarSettings(
                     infrahub=InfrahubConfig(token="test"),
-                    exporters=ExportersConfig(
-                        prometheus=PrometheusConfig(enabled=True, exporter_metrics=True)
-                    ),
-                    service_discovery=ServiceDiscoveryConfig(
-                        enabled=True, queries=[query]
-                    ),
+                    exporters=ExportersConfig(prometheus=PrometheusConfig(enabled=True, exporter_metrics=True)),
+                    service_discovery=ServiceDiscoveryConfig(enabled=True, queries=[query]),
                 ),
                 client=client,
             )
 
-            self.assertNotIn(
-                f'{self.SD}{{query="devices"}}', (await get(app, "/metrics")).text
-            )
+            self.assertNotIn(f'{self.SD}{{query="devices"}}', (await get(app, "/metrics")).text)
             await get(app, "/sd/devices")
-            self.assertIn(
-                f'{self.SD}{{query="devices"}}', (await get(app, "/metrics")).text
-            )
+            self.assertIn(f'{self.SD}{{query="devices"}}', (await get(app, "/metrics")).text)
 
     async def test_configured_query_name_sets_endpoint_and_status_label(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             query_file = Path(directory) / "devices.gql"
             query_file.write_text("query { InfraDevice { edges { node { id } } } }")
-            query = ServiceDiscoveryQuery(
-                file_path=str(query_file), target_field="id", name="routers"
-            )
+            query = ServiceDiscoveryQuery(file_path=str(query_file), target_field="id", name="routers")
             client = Mock()
-            client.execute_graphql = AsyncMock(
-                return_value={"InfraDevice": {"edges": [{"node": {"id": "r1"}}]}}
-            )
+            client.execute_graphql = AsyncMock(return_value={"InfraDevice": {"edges": [{"node": {"id": "r1"}}]}})
             app = ExporterApp(
                 settings=SidecarSettings(
                     infrahub=InfrahubConfig(token="test"),
-                    exporters=ExportersConfig(
-                        prometheus=PrometheusConfig(enabled=True, exporter_metrics=True)
-                    ),
-                    service_discovery=ServiceDiscoveryConfig(
-                        enabled=True, queries=[query]
-                    ),
+                    exporters=ExportersConfig(prometheus=PrometheusConfig(enabled=True, exporter_metrics=True)),
+                    service_discovery=ServiceDiscoveryConfig(enabled=True, queries=[query]),
                 ),
                 client=client,
             )
@@ -194,9 +166,7 @@ class ExporterStatusMetricsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await get(app, "/sd/devices")).status_code, 404)
             response = await get(app, "/sd/routers")
             self.assertEqual(response.json()[0]["targets"], ["r1"])
-            self.assertIn(
-                f'{self.SD}{{query="routers"}}', (await get(app, "/metrics")).text
-            )
+            self.assertIn(f'{self.SD}{{query="routers"}}', (await get(app, "/metrics")).text)
 
     async def test_query_name_with_a_space_is_served_url_encoded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -204,15 +174,11 @@ class ExporterStatusMetricsTests(unittest.IsolatedAsyncioTestCase):
             query_file.write_text("query { InfraDevice { edges { node { id } } } }")
             query = ServiceDiscoveryQuery(file_path=str(query_file), target_field="id")
             client = Mock()
-            client.execute_graphql = AsyncMock(
-                return_value={"InfraDevice": {"edges": [{"node": {"id": "r1"}}]}}
-            )
+            client.execute_graphql = AsyncMock(return_value={"InfraDevice": {"edges": [{"node": {"id": "r1"}}]}})
             app = ExporterApp(
                 settings=SidecarSettings(
                     infrahub=InfrahubConfig(token="test"),
-                    service_discovery=ServiceDiscoveryConfig(
-                        enabled=True, queries=[query]
-                    ),
+                    service_discovery=ServiceDiscoveryConfig(enabled=True, queries=[query]),
                 ),
                 client=client,
             )

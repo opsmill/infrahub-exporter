@@ -33,9 +33,7 @@ def docker_engine() -> None:
             os.environ["DOCKER_HOST"] = context.stdout.strip()
 
     try:
-        status = subprocess.run(
-            ["docker", "info"], capture_output=True, check=False, timeout=15
-        )
+        status = subprocess.run(["docker", "info"], capture_output=True, check=False, timeout=15)
     except (OSError, subprocess.SubprocessError):
         pytest.fail("Docker is required for Infrahub integration tests", pytrace=False)
     if status.returncode != 0:
@@ -52,9 +50,7 @@ def infrahub_stack_directory(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="session")
-def infrahub_container(
-    docker_engine: None, infrahub_stack_directory: Path
-) -> Iterator[tuple[str, str]]:
+def infrahub_container(docker_engine: None, infrahub_stack_directory: Path) -> Iterator[tuple[str, str]]:
     """Start one Infrahub stack and share it across the integration suite."""
     from infrahub_testcontainers import __version__ as testcontainers_version
     from infrahub_testcontainers.container import (

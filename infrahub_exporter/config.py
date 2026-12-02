@@ -35,10 +35,7 @@ class MetricsConfig(BaseModel):
                 duplicates.append(entry.kind)
             seen.add(entry.kind)
         if duplicates:
-            raise ValueError(
-                "each kind may appear only once in metrics.kind; "
-                f"duplicated: {', '.join(duplicates)}"
-            )
+            raise ValueError(f"each kind may appear only once in metrics.kind; duplicated: {', '.join(duplicates)}")
         return kinds
 
 
@@ -46,17 +43,13 @@ class MetricsConfig(BaseModel):
 class InfrahubConfig(BaseModel):
     """Configuration for Infrahub connection."""
 
-    address: str = Field(
-        default="http://localhost:8000", description="Infrahub API base URL"
-    )
+    address: str = Field(default="http://localhost:8000", description="Infrahub API base URL")
     token: str = Field(..., description="Bearer token for Infrahub authentication")
     branch: str = Field(default="main", description="Git branch or version to query")
 
 
 # --- Exporters Configuration ---
-_FASTAPI_PATHS = frozenset(
-    {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
-)
+_FASTAPI_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
 """Paths of the API documentation routes that FastAPI adds by default."""
 
 _UNROUTABLE_PATH_CHARACTERS = frozenset("?#{}")
@@ -66,12 +59,8 @@ _UNROUTABLE_PATH_CHARACTERS = frozenset("?#{}")
 class PrometheusConfig(BaseModel):
     """Configuration for Prometheus exporter."""
 
-    enabled: bool = Field(
-        default=False, description="Enable Prometheus metrics endpoint"
-    )
-    metrics_path: str = Field(
-        default="/metrics", description="HTTP path for metrics exposure"
-    )
+    enabled: bool = Field(default=False, description="Enable Prometheus metrics endpoint")
+    metrics_path: str = Field(default="/metrics", description="HTTP path for metrics exposure")
     exporter_metrics: bool = Field(
         default=False,
         description=(
@@ -90,37 +79,22 @@ class PrometheusConfig(BaseModel):
         # reached; '{' and '}' make a route that matches other paths, such as
         # the service discovery endpoints registered after it.
         if not path.isprintable() or _UNROUTABLE_PATH_CHARACTERS.intersection(path):
-            raise ValueError(
-                f"metrics_path {path!r} contains '?', '#', '{{', '}}' or a "
-                "control character"
-            )
+            raise ValueError(f"metrics_path {path!r} contains '?', '#', '{{', '}}' or a control character")
         if path == "/" or path == "/sd" or path.startswith("/sd/"):
-            raise ValueError(
-                f"metrics_path {path!r} is used by the health check or by "
-                "service discovery"
-            )
+            raise ValueError(f"metrics_path {path!r} is used by the health check or by service discovery")
         # FastAPI registers these routes before the metrics endpoint, so they
         # would answer instead of it.
         if path in _FASTAPI_PATHS:
-            raise ValueError(
-                f"metrics_path {path!r} is used by the API documentation of the "
-                "HTTP server"
-            )
+            raise ValueError(f"metrics_path {path!r} is used by the API documentation of the HTTP server")
         return path
 
 
 class OTLPConfig(BaseModel):
     """Configuration for OTLP exporter."""
 
-    enabled: bool = Field(
-        default=False, description="Enable OpenTelemetry exporting via OTLP"
-    )
-    endpoint: str = Field(
-        default="http://otel-collector:4317", description="OTLP collector endpoint URL"
-    )
-    timeout_seconds: int = Field(
-        default=10, gt=0, description="Request timeout in seconds for OTLP exporter"
-    )
+    enabled: bool = Field(default=False, description="Enable OpenTelemetry exporting via OTLP")
+    endpoint: str = Field(default="http://otel-collector:4317", description="OTLP collector endpoint URL")
+    timeout_seconds: int = Field(default=10, gt=0, description="Request timeout in seconds for OTLP exporter")
 
 
 class ExportersConfig(BaseModel):
@@ -155,9 +129,7 @@ def _check_field_path(path: str) -> str:
             # A part after [] is ignored, so the path reads the same values
             # as the path that ends at the [] part.
             ignored = ".".join(parts[index + 1 :])
-            logger.warning(
-                f"field path {path!r}: {ignored!r} after {part!r} is ignored"
-            )
+            logger.warning(f"field path {path!r}: {ignored!r} after {part!r} is ignored")
             break
     return path
 
@@ -174,8 +146,7 @@ class ServiceDiscoveryQuery(BaseModel):
             unknown = sorted(str(key) for key in set(data) - set(cls.model_fields))
             if unknown:
                 logger.warning(
-                    f"discovery query {data.get('file_path')!r}: unknown keys "
-                    f"{', '.join(unknown)} have no effect"
+                    f"discovery query {data.get('file_path')!r}: unknown keys {', '.join(unknown)} have no effect"
                 )
         return data
 
@@ -187,13 +158,10 @@ class ServiceDiscoveryQuery(BaseModel):
     name: str = Field(
         default="",
         description=(
-            "Name of the query and of its /sd/<name> endpoint. Defaults to the "
-            "file name up to its first dot."
+            "Name of the query and of its /sd/<name> endpoint. Defaults to the file name up to its first dot."
         ),
     )
-    endpoint_path: str | None = Field(
-        default=None, description="Has no effect. Kept so that older files load."
-    )
+    endpoint_path: str | None = Field(default=None, description="Has no effect. Kept so that older files load.")
 
     @field_validator("name", mode="before")
     @classmethod
@@ -205,11 +173,7 @@ class ServiceDiscoveryQuery(BaseModel):
     def _resolve_name(self) -> "ServiceDiscoveryQuery":
         if not self.name:
             self.name = self.file_path.split("/")[-1].split(".")[0]
-        if (
-            not self.name
-            or not self.name.isprintable()
-            or _UNROUTABLE_CHARACTERS.intersection(self.name)
-        ):
+        if not self.name or not self.name.isprintable() or _UNROUTABLE_CHARACTERS.intersection(self.name):
             raise ValueError(
                 f"discovery query {self.file_path!r} has the name {self.name!r}, "
                 "which cannot be the endpoint /sd/<name>: it is empty, or contains "
@@ -259,9 +223,7 @@ class ServiceDiscoveryConfig(BaseModel):
 
     @field_validator("queries")
     @classmethod
-    def _one_query_per_name(
-        cls, queries: list[ServiceDiscoveryQuery]
-    ) -> list[ServiceDiscoveryQuery]:
+    def _one_query_per_name(cls, queries: list[ServiceDiscoveryQuery]) -> list[ServiceDiscoveryQuery]:
         # The name sets the /sd/<name> path and the cache entry, so a second
         # query with the same name would never be served.
         seen: set[str] = set()
@@ -284,9 +246,7 @@ class SidecarSettings(BaseSettings):
 
     infrahub: InfrahubConfig
     exporters: ExportersConfig = Field(default_factory=ExportersConfig)
-    service_discovery: ServiceDiscoveryConfig = Field(
-        default_factory=ServiceDiscoveryConfig
-    )
+    service_discovery: ServiceDiscoveryConfig = Field(default_factory=ServiceDiscoveryConfig)
     metrics: MetricsConfig = Field(default_factory=MetricsConfig)
     poll_interval_seconds: int = Field(default=60, gt=1)
     listen_address: str = Field(default="0.0.0.0")

@@ -15,7 +15,6 @@ import yaml
 from infrahub_sdk import InfrahubClient
 from infrahub_sdk.node.relationship import RelationshipManager
 
-
 PROTOTYPE = Path(__file__).resolve().parents[2] / "examples" / "artifact-sd"
 
 
@@ -67,17 +66,13 @@ async def wait_for_artifact(
             if response.status_code == 200:
                 assert response.headers["content-type"] == "application/json"
                 body = response.json()
-                if sorted(
-                    target for group in body for target in group["targets"]
-                ) == sorted(expected):
-                    return artifacts[0].id
+                if sorted(target for group in body for target in group["targets"]) == sorted(expected):
+                    return str(artifacts[0].id)
         await asyncio.sleep(1)
     raise AssertionError(f"Timed out waiting for target list {expected}")
 
 
-def start_prometheus(
-    tmp_path: Path, infrahub_address: str, token: str, artifact_id: str
-) -> tuple[str, str]:
+def start_prometheus(tmp_path: Path, infrahub_address: str, token: str, artifact_id: str) -> tuple[str, str]:
     config_path = tmp_path / "prometheus.yml"
     token_path = tmp_path / "infrahub.token"
     token_path.write_text(token, encoding="utf-8")
@@ -88,16 +83,10 @@ def start_prometheus(
                 "job_name": "artifact-sd",
                 "http_sd_configs": [
                     {
-                        "url": infrahub_address.replace(
-                            "localhost", "host.docker.internal"
-                        )
+                        "url": infrahub_address.replace("localhost", "host.docker.internal")
                         + f"/api/artifact/{artifact_id}?branch=main",
                         "refresh_interval": "2s",
-                        "http_headers": {
-                            "X-INFRAHUB-KEY": {
-                                "files": ["/etc/prometheus/infrahub.token"]
-                            }
-                        },
+                        "http_headers": {"X-INFRAHUB-KEY": {"files": ["/etc/prometheus/infrahub.token"]}},
                     }
                 ],
             }
@@ -142,9 +131,7 @@ def start_prometheus(
         )
     except (OSError, subprocess.SubprocessError):
         # The caller only stops containers it receives an ID for.
-        subprocess.run(
-            ["docker", "stop", container_id], capture_output=True, timeout=30
-        )
+        subprocess.run(["docker", "stop", container_id], capture_output=True, timeout=30)
         raise
     return container_id, f"http://127.0.0.1:{port}"
 
@@ -181,17 +168,11 @@ async def test_artifact_serves_and_regenerates_prometheus_targets(
     await client.schema.load(schemas=[schema], wait_until_converged=True)
 
     first_address = "192.0.2.10:9100"
-    first = await client.create(
-        kind="ExporterTarget", name="first", address=first_address
-    )
+    first = await client.create(kind="ExporterTarget", name="first", address=first_address)
     await first.save()
-    root = await client.create(
-        kind="ExporterDiscovery", name="prometheus", devices=[first.id]
-    )
+    root = await client.create(kind="ExporterDiscovery", name="prometheus", devices=[first.id])
     await root.save()
-    group = await client.create(
-        kind="CoreStandardGroup", name="exporter-prometheus-sd", members=[root.id]
-    )
+    group = await client.create(kind="CoreStandardGroup", name="exporter-prometheus-sd", members=[root.id])
     await group.save()
 
     repository_location = make_repository(infrahub_stack_directory, tmp_path)
@@ -202,19 +183,13 @@ async def test_artifact_serves_and_regenerates_prometheus_targets(
         ref="main",
     )
     await repository.save()
-    definition = await wait_for_node(
-        client, "CoreArtifactDefinition", name__value="Exporter Prometheus SD"
-    )
+    definition = await wait_for_node(client, "CoreArtifactDefinition", name__value="Exporter Prometheus SD")
 
-    async with httpx.AsyncClient(
-        base_url=address, headers={"X-INFRAHUB-KEY": token}, timeout=15
-    ) as http:
+    async with httpx.AsyncClient(base_url=address, headers={"X-INFRAHUB-KEY": token}, timeout=15) as http:
         generated = await http.post(f"/api/artifact/generate/{definition.id}")
         assert generated.status_code == 200, generated.text
         artifact_id = await wait_for_artifact(http, client, root.id, [first_address])
-        container_id, prometheus_url = start_prometheus(
-            tmp_path, address, token, artifact_id
-        )
+        container_id, prometheus_url = start_prometheus(tmp_path, address, token, artifact_id)
         try:
             await wait_for_prometheus(prometheus_url, [first_address])
 
@@ -228,9 +203,7 @@ async def test_artifact_serves_and_regenerates_prometheus_targets(
                 branch=branch_name,
             )
             await second.save()
-            on_branch = await client.get(
-                kind="ExporterDiscovery", id=root.id, branch=branch_name
-            )
+            on_branch = await client.get(kind="ExporterDiscovery", id=root.id, branch=branch_name)
             assert on_branch is not None
             devices = on_branch.devices
             assert isinstance(devices, RelationshipManager)
@@ -239,17 +212,13 @@ async def test_artifact_serves_and_regenerates_prometheus_targets(
             await on_branch.save()
             await client.branch.merge(branch_name=branch_name)
 
-            updated_id = await wait_for_artifact(
-                http, client, root.id, [first_address, second_address]
-            )
+            updated_id = await wait_for_artifact(http, client, root.id, [first_address, second_address])
             assert updated_id == artifact_id
             await wait_for_prometheus(prometheus_url, [first_address, second_address])
 
             removed_branch = f"exporter-sd-{uuid.uuid4().hex[:8]}"
             await client.branch.create(branch_name=removed_branch, sync_with_git=False)
-            on_branch = await client.get(
-                kind="ExporterDiscovery", id=root.id, branch=removed_branch
-            )
+            on_branch = await client.get(kind="ExporterDiscovery", id=root.id, branch=removed_branch)
             assert on_branch is not None
             devices = on_branch.devices
             assert isinstance(devices, RelationshipManager)
@@ -262,6 +231,4 @@ async def test_artifact_serves_and_regenerates_prometheus_targets(
             assert removed_id == artifact_id
             await wait_for_prometheus(prometheus_url, [first_address])
         finally:
-            subprocess.run(
-                ["docker", "stop", container_id], capture_output=True, timeout=30
-            )
+            subprocess.run(["docker", "stop", container_id], capture_output=True, timeout=30)

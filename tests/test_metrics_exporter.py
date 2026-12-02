@@ -89,9 +89,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
                 return []
 
         client = NewClient()
-        await make_exporter(
-            client, MetricsKind(kind="InfraDevice", include=["name", "site", "name"])
-        ).poll_once()
+        await make_exporter(client, MetricsKind(kind="InfraDevice", include=["name", "site", "name"])).poll_once()
         self.assertEqual(
             client.all_calls,
             [
@@ -135,9 +133,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
             client=client,
             branch="main",
             schema=Mock(),
-            data={
-                "node": {"id": "site-id", "hfid": ["paris"], "__typename": "InfraSite"}
-            },
+            data={"node": {"id": "site-id", "hfid": ["paris"], "__typename": "InfraSite"}},
         )
         tags = RelationshipManager(
             name="tags",
@@ -197,9 +193,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_poll_keeps_last_successful_metrics(self) -> None:
         client = Mock()
-        client.all = AsyncMock(
-            side_effect=[[device_node()], RuntimeError("Infrahub unavailable"), []]
-        )
+        client.all = AsyncMock(side_effect=[[device_node()], RuntimeError("Infrahub unavailable"), []])
         kind = MetricsKind(kind="InfraDevice")
         exporter = make_exporter(client, kind)
 
@@ -222,9 +216,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
 
         client = Mock()
         client.all = AsyncMock(side_effect=all_nodes)
-        exporter = make_exporter(
-            client, MetricsKind(kind="InfraSite"), MetricsKind(kind="InfraDevice")
-        )
+        exporter = make_exporter(client, MetricsKind(kind="InfraSite"), MetricsKind(kind="InfraDevice"))
 
         await exporter.poll_once()
 
@@ -233,9 +225,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_schema_keeps_previous_metrics(self) -> None:
         client = Mock()
-        client.all = AsyncMock(
-            side_effect=[[device_node()], SchemaNotFoundError(identifier="InfraDevice")]
-        )
+        client.all = AsyncMock(side_effect=[[device_node()], SchemaNotFoundError(identifier="InfraDevice")])
         kind = MetricsKind(kind="InfraDevice")
         exporter = make_exporter(client, kind)
 
@@ -247,9 +237,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_schema_is_not_a_successful_poll(self) -> None:
         client = Mock()
-        client.all = AsyncMock(
-            side_effect=[[device_node()], SchemaNotFoundError(identifier="InfraDevice")]
-        )
+        client.all = AsyncMock(side_effect=[[device_node()], SchemaNotFoundError(identifier="InfraDevice")])
         kind = MetricsKind(kind="InfraDevice")
         exporter = make_exporter(client, kind)
 
@@ -261,9 +249,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_misspelled_kind_has_no_successful_poll(self) -> None:
         client = Mock()
-        client.all = AsyncMock(
-            side_effect=SchemaNotFoundError(identifier="InfraDevise")
-        )
+        client.all = AsyncMock(side_effect=SchemaNotFoundError(identifier="InfraDevise"))
         kind = MetricsKind(kind="InfraDevise")
         exporter = make_exporter(client, kind)
 
@@ -285,9 +271,7 @@ class KindPollingTests(unittest.IsolatedAsyncioTestCase):
 
         await exporter.poll_once()
 
-        self.assertEqual(
-            client.all.await_args_list[-1].kwargs["only"], ["hfid", "name"]
-        )
+        self.assertEqual(client.all.await_args_list[-1].kwargs["only"], ["hfid", "name"])
         self.assertEqual(
             exporter.label_rows(kind.kind),
             [
@@ -337,9 +321,7 @@ class ExportAdapterTests(unittest.IsolatedAsyncioTestCase):
     async def polled_exporter(self) -> MetricsExporter:
         client = Mock()
         client.all = AsyncMock(return_value=[device_node(name=Mock(value="router"))])
-        exporter = make_exporter(
-            client, MetricsKind(kind="InfraDevice", include=["name"])
-        )
+        exporter = make_exporter(client, MetricsKind(kind="InfraDevice", include=["name"]))
         await exporter.poll_once()
         return exporter
 
@@ -349,9 +331,7 @@ class ExportAdapterTests(unittest.IsolatedAsyncioTestCase):
 
         text = generate_latest(registry).decode()
 
-        self.assertIn(
-            "# HELP infrahub_infradevice_info Info about Infrahub InfraDevice", text
-        )
+        self.assertIn("# HELP infrahub_infradevice_info Info about Infrahub InfraDevice", text)
         self.assertIn(
             'infrahub_infradevice_info{hfid="InfraDevice__router",id="device-id",name="router"} 1.0',
             text,
@@ -362,9 +342,7 @@ class ExportAdapterTests(unittest.IsolatedAsyncioTestCase):
         exporter = make_exporter(Mock(), MetricsKind(kind="InfraDevice"))
         registry.register(_PrometheusCollector(exporter))
 
-        self.assertNotIn(
-            "infrahub_infradevice_info", generate_latest(registry).decode()
-        )
+        self.assertNotIn("infrahub_infradevice_info", generate_latest(registry).decode())
 
     async def test_otlp_exports_info_metric(self) -> None:
         exporter = await self.polled_exporter()

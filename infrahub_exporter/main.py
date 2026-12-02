@@ -1,15 +1,15 @@
+import argparse
 import asyncio
 import logging
-import argparse
 import signal
 import sys
 from types import FrameType
 from typing import Generator
 
 import uvicorn
-
 from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
+from infrahub_sdk import Config, InfrahubClient
 from prometheus_client import (
     GC_COLLECTOR,
     PLATFORM_COLLECTOR,
@@ -20,22 +20,18 @@ from prometheus_client import (
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 
-from infrahub_sdk import Config, InfrahubClient
-
 from .config import ServiceDiscoveryQuery, SidecarSettings
+from .metrics_exporter import MetricsExporter
 from .service_discovery import (
     QueryFileError,
     ServiceDiscoveryManager,
     TargetsUnavailable,
 )
-from .metrics_exporter import MetricsExporter
 
 # Setup root logger
 logger = logging.getLogger("infrahub-sidecar")
 handler = logging.StreamHandler(sys.stdout)
-handler.setFormatter(
-    logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-)
+handler.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
 logger.addHandler(handler)
 
 
@@ -149,9 +145,7 @@ class ExporterApp:
             return Response(status_code=503)
 
         resp = JSONResponse(content=targets)
-        resp.headers["X-Prometheus-Refresh-Interval-Seconds"] = str(
-            query.refresh_interval_seconds
-        )
+        resp.headers["X-Prometheus-Refresh-Interval-Seconds"] = str(query.refresh_interval_seconds)
         return resp
 
     async def run(self, stop: asyncio.Event) -> None:
@@ -171,13 +165,9 @@ class ExporterApp:
         server = uvicorn.Server(config)
         serve_task = asyncio.create_task(server.serve())
         stop_task = asyncio.create_task(stop.wait())
-        logger.info(
-            f"Server listening on {self.settings.listen_address}:{self.settings.listen_port}"
-        )
+        logger.info(f"Server listening on {self.settings.listen_address}:{self.settings.listen_port}")
         try:
-            await asyncio.wait(
-                {serve_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
-            )
+            await asyncio.wait({serve_task, stop_task}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             stop_task.cancel()
             await self.metrics.stop()
@@ -189,9 +179,7 @@ class ExporterApp:
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Infrahub Sidecar Service")
-    parser.add_argument(
-        "-c", "--config", default="config.yml", help="Path to YAML config file"
-    )
+    parser.add_argument("-c", "--config", default="config.yml", help="Path to YAML config file")
     parser.add_argument(
         "--log-level",
         choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],

@@ -64,18 +64,14 @@ def prepare_baseline(directory: Path, ref: str) -> Path:
         file=sys.stderr,
         flush=True,
     )
-    subprocess.run(
-        ["uv", "sync", "--project", str(directory), "--frozen", "--no-dev"], check=True
-    )
+    subprocess.run(["uv", "sync", "--project", str(directory), "--frozen", "--no-dev"], check=True)
     return directory / ".venv" / "bin" / "python"
 
 
 async def seed(address: str, token: str, nodes: int) -> None:
     client = InfrahubClient(address=address, config=Config(api_token=token))
     await client.get_version()
-    schema = yaml.safe_load(
-        (ROOT / "benchmarks" / "schema.yml").read_text(encoding="utf-8")
-    )
+    schema = yaml.safe_load((ROOT / "benchmarks" / "schema.yml").read_text(encoding="utf-8"))
     await client.schema.load(schemas=[schema], wait_until_converged=True)
 
     site = await client.create(kind="BenchmarkSite", name="bench-site")
@@ -126,14 +122,11 @@ def run_worker(
     if metrics_only:
         command.append("--metrics-only")
     print(f"Measuring {variant}", file=sys.stderr, flush=True)
-    process = subprocess.run(
-        command, env=env, capture_output=True, text=True, timeout=600
-    )
+    process = subprocess.run(command, env=env, capture_output=True, text=True, timeout=600)
     if process.returncode:
-        raise RuntimeError(
-            f"{variant} worker failed (exit {process.returncode}):\n{process.stderr}"
-        )
-    return json.loads(process.stdout.strip().splitlines()[-1])
+        raise RuntimeError(f"{variant} worker failed (exit {process.returncode}):\n{process.stderr}")
+    result: dict[str, Any] = json.loads(process.stdout.strip().splitlines()[-1])
+    return result
 
 
 def percentile(values: list[float], pct: float) -> float:
@@ -144,32 +137,17 @@ def percentile(values: list[float], pct: float) -> float:
     return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
 
 
-def summarize(
-    runs: list[dict[str, Any]], variant: str, scenario: str
-) -> dict[str, float]:
-    samples = [
-        sample
-        for run in runs
-        if run["variant"] == variant
-        for sample in run[scenario]["samples"]
-    ]
+def summarize(runs: list[dict[str, Any]], variant: str, scenario: str) -> dict[str, float]:
+    samples = [sample for run in runs if run["variant"] == variant for sample in run[scenario]["samples"]]
     return {
-        "p50_ms": round(
-            statistics.median(sample["elapsed_ms"] for sample in samples), 2
-        ),
-        "p95_ms": round(
-            percentile([sample["elapsed_ms"] for sample in samples], 0.95), 2
-        ),
+        "p50_ms": round(statistics.median(sample["elapsed_ms"] for sample in samples), 2),
+        "p95_ms": round(percentile([sample["elapsed_ms"] for sample in samples], 0.95), 2),
         "calls": round(statistics.mean(sample["calls"] for sample in samples), 2),
-        "response_kib": round(
-            statistics.mean(sample["response_bytes"] for sample in samples) / 1024, 2
-        ),
+        "response_kib": round(statistics.mean(sample["response_bytes"] for sample in samples) / 1024, 2),
     }
 
 
-def report(
-    runs: list[dict[str, Any]], nodes: int, rounds: int, burst: int, baseline_ref: str
-) -> str:
+def report(runs: list[dict[str, Any]], nodes: int, rounds: int, burst: int, baseline_ref: str) -> str:
     for scenario, digest_key in (
         ("scalar", "labels_digest"),
         ("related", "labels_digest"),
@@ -177,21 +155,13 @@ def report(
     ):
         digests = {run[scenario][digest_key] for run in runs}
         if len(digests) != 1:
-            raise AssertionError(
-                f"{scenario} output differs between variants: {digests}"
-            )
+            raise AssertionError(f"{scenario} output differs between variants: {digests}")
         count_key = "targets" if scenario == "discovery" else "nodes"
         if any(run[scenario][count_key] != nodes for run in runs):
-            raise AssertionError(
-                f"{scenario} did not return all {nodes} benchmark nodes"
-            )
+            raise AssertionError(f"{scenario} did not return all {nodes} benchmark nodes")
 
-    baseline_version = next(
-        run["sdk_version"] for run in runs if run["variant"] == "baseline"
-    )
-    current_version = next(
-        run["sdk_version"] for run in runs if run["variant"] == "current"
-    )
+    baseline_version = next(run["sdk_version"] for run in runs if run["variant"] == "baseline")
+    current_version = next(run["sdk_version"] for run in runs if run["variant"] == "current")
     lines = [
         "# Infrahub exporter performance comparison",
         "",
@@ -235,15 +205,11 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--burst", type=int, default=8)
     parser.add_argument("--baseline-ref", default=BASELINE_REF)
-    parser.add_argument(
-        "--output", type=Path, default=ROOT / "benchmarks" / "results" / "latest"
-    )
+    parser.add_argument("--output", type=Path, default=ROOT / "benchmarks" / "results" / "latest")
     args = parser.parse_args()
     prepare_docker()
 
-    with tempfile.TemporaryDirectory(
-        prefix="infrahub-exporter-benchmark-"
-    ) as temporary:
+    with tempfile.TemporaryDirectory(prefix="infrahub-exporter-benchmark-") as temporary:
         directory = Path(temporary)
         baseline = directory / "baseline"
         baseline.mkdir()
@@ -275,9 +241,7 @@ def main() -> None:
             )
             runs = [
                 run_worker(
-                    python=baseline_python
-                    if variant == "baseline"
-                    else Path(sys.executable),
+                    python=baseline_python if variant == "baseline" else Path(sys.executable),
                     source=baseline if variant == "baseline" else ROOT,
                     variant=variant,
                     address=address,
@@ -300,9 +264,7 @@ def main() -> None:
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.with_suffix(".md").write_text(markdown, encoding="utf-8")
-    args.output.with_suffix(".json").write_text(
-        json.dumps(runs, indent=2) + "\n", encoding="utf-8"
-    )
+    args.output.with_suffix(".json").write_text(json.dumps(runs, indent=2) + "\n", encoding="utf-8")
     print(markdown)
 
 

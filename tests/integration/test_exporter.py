@@ -36,9 +36,7 @@ async def test_branch(client: InfrahubClient) -> AsyncIterator[str]:
 
 @pytest.mark.integration
 class TestExporterIntegration:
-    async def test_relationship_labels_use_peer_hfids(
-        self, client: InfrahubClient, test_branch: str
-    ) -> None:
+    async def test_relationship_labels_use_peer_hfids(self, client: InfrahubClient, test_branch: str) -> None:
         tag_name = f"exporter-peer-{uuid.uuid4().hex[:8]}"
         group_name = f"exporter-group-{uuid.uuid4().hex[:8]}"
         tag = await client.create(kind="BuiltinTag", name=tag_name, branch=test_branch)
@@ -69,9 +67,7 @@ class TestExporterIntegration:
         assert len(rows) == 1
         assert rows[0]["members"] == f"BuiltinTag__{tag_name}"
 
-    async def test_metric_endpoint_tracks_changes(
-        self, client: InfrahubClient, test_branch: str
-    ) -> None:
+    async def test_metric_endpoint_tracks_changes(self, client: InfrahubClient, test_branch: str) -> None:
         name = f"exporter-{uuid.uuid4().hex[:8]}"
         tag = await client.create(kind="BuiltinTag", name=name, branch=test_branch)
         await tag.save()
@@ -84,9 +80,7 @@ class TestExporterIntegration:
         )
         app = ExporterApp(settings=settings, client=client)
         await app.metrics.poll_once()
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app.http), base_url="http://test"
-        ) as http:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.http), base_url="http://test") as http:
             response = await http.get("/metrics")
             assert response.status_code == 200
             assert f'id="{tag.id}"' in response.text
@@ -115,8 +109,7 @@ class TestExporterIntegration:
 
         query_file = tmp_path / "targets.gql"
         query_file.write_text(
-            f'query Targets {{ BuiltinTag(name__value: "{name}") '
-            "{ edges { node { id name { value } } } } }",
+            f'query Targets {{ BuiltinTag(name__value: "{name}") {{ edges {{ node {{ id name {{ value }} }} }} }} }}',
             encoding="utf-8",
         )
         query = ServiceDiscoveryQuery(
@@ -132,9 +125,7 @@ class TestExporterIntegration:
             client=client.clone(branch=test_branch),
         )
 
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app.http), base_url="http://test"
-        ) as http:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.http), base_url="http://test") as http:
             first = await http.get("/sd/targets")
             assert first.status_code == 200
             assert first.json() == [

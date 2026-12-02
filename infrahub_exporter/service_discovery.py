@@ -1,11 +1,11 @@
 import asyncio
-import time
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
 from infrahub_sdk import InfrahubClient
+from pydantic import BaseModel
 
 from .config import ServiceDiscoveryQuery, split_field_path
 
@@ -16,9 +16,7 @@ class TargetsUnavailable(Exception):
     """A discovery query has failed and has no last good target groups to serve."""
 
     def __init__(self, query_name: str) -> None:
-        super().__init__(
-            f"No target groups available for discovery query '{query_name}'"
-        )
+        super().__init__(f"No target groups available for discovery query '{query_name}'")
         self.query_name = query_name
 
 
@@ -58,10 +56,7 @@ class _QueryFile:
         except (OSError, UnicodeDecodeError) as exc:
             if self._text is None:
                 raise
-            logger.warning(
-                f"SD '{self.query.name}' cannot read {self.path}, using the "
-                f"version read before: {exc}"
-            )
+            logger.warning(f"SD '{self.query.name}' cannot read {self.path}, using the version read before: {exc}")
         assert self._text is not None
         return self._text
 
@@ -107,17 +102,11 @@ class ServiceDiscoveryManager:
             try:
                 self._query_file(query).text()
             except (OSError, UnicodeDecodeError) as exc:
-                errors.append(
-                    f"query file {query.file_path!r} of discovery query "
-                    f"'{query.name}': {exc}"
-                )
+                errors.append(f"query file {query.file_path!r} of discovery query '{query.name}': {exc}")
         if errors and len(errors) == len(queries):
             raise QueryFileError(errors)
         for error in errors:
-            logger.error(
-                f"Cannot read the {error}. Its endpoint answers HTTP 503 until "
-                "the file can be read."
-            )
+            logger.error(f"Cannot read the {error}. Its endpoint answers HTTP 503 until the file can be read.")
 
     def _query_file(self, query: ServiceDiscoveryQuery) -> _QueryFile:
         query_file = self._files.get(query.name)
@@ -139,10 +128,7 @@ class ServiceDiscoveryManager:
         name = query.name
 
         cached = self._cache.get(name)
-        if (
-            cached
-            and time.monotonic() - cached.timestamp < query.refresh_interval_seconds
-        ):
+        if cached and time.monotonic() - cached.timestamp < query.refresh_interval_seconds:
             logger.debug(f"Returning cached SD for '{name}'")
             return cached.targets
 
@@ -155,9 +141,7 @@ class ServiceDiscoveryManager:
         # for the other callers waiting on it.
         return await asyncio.shield(task)
 
-    def _forget_inflight(
-        self, name: str, done: "asyncio.Task[list[dict[str, Any]]]"
-    ) -> None:
+    def _forget_inflight(self, name: str, done: "asyncio.Task[list[dict[str, Any]]]") -> None:
         if self._inflight.get(name) is done:
             del self._inflight[name]
         if not done.cancelled():
@@ -172,25 +156,16 @@ class ServiceDiscoveryManager:
         except Exception as exc:
             last_good = self._cache.get(name)
             if last_good is None:
-                logger.error(
-                    f"SD '{name}' refresh failed and no earlier refresh succeeded: {exc}"
-                )
+                logger.error(f"SD '{name}' refresh failed and no earlier refresh succeeded: {exc}")
                 raise TargetsUnavailable(name) from exc
             age = time.monotonic() - last_good.timestamp
-            logger.warning(
-                f"SD '{name}' refresh failed, serving last good target groups "
-                f"from {age:.0f}s ago: {exc}"
-            )
+            logger.warning(f"SD '{name}' refresh failed, serving last good target groups from {age:.0f}s ago: {exc}")
             return last_good.targets
 
-        self._cache[name] = CachedTargets(
-            timestamp=time.monotonic(), fetched_at=time.time(), targets=targets
-        )
+        self._cache[name] = CachedTargets(timestamp=time.monotonic(), fetched_at=time.time(), targets=targets)
         return targets
 
-    async def _fetch_and_transform(
-        self, query: ServiceDiscoveryQuery
-    ) -> list[dict[str, Any]]:
+    async def _fetch_and_transform(self, query: ServiceDiscoveryQuery) -> list[dict[str, Any]]:
         """Run the discovery query and convert its response to target groups.
 
         Raises on any failure: a query file that was never read, a GraphQL
@@ -203,9 +178,7 @@ class ServiceDiscoveryManager:
         return targets
 
 
-def target_groups(
-    response: dict[str, Any], query: ServiceDiscoveryQuery
-) -> list[dict[str, Any]]:
+def target_groups(response: dict[str, Any], query: ServiceDiscoveryQuery) -> list[dict[str, Any]]:
     """Convert the GraphQL response of a discovery query to target groups.
 
     Each node under the `edges` of a top-level block gives one target group,
@@ -219,9 +192,7 @@ def target_groups(
     for kind_name, data_block in response.items():
         edges = data_block.get("edges") if isinstance(data_block, dict) else None
         if not isinstance(edges, list):
-            raise ValueError(
-                f"the top-level block {kind_name!r} of the response has no 'edges' list"
-            )
+            raise ValueError(f"the top-level block {kind_name!r} of the response has no 'edges' list")
 
         for edge in edges:
             node = edge.get("node", {})

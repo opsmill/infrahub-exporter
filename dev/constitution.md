@@ -45,12 +45,12 @@ needs them.
 ### III. Metric names, labels and target groups are a contract
 
 - The following are a contract with the operator's monitoring configuration:
-    - The name of each metric, in the form `infrahub_<kind>_info`.
-    - The labels of each metric: `id`, `hfid`, and the attributes and relationships that the
-      configuration includes.
-    - The path of each endpoint: `/` for health, the metrics path, and `/sd/<query name>`.
-    - The JSON format of a service discovery response, which is the Prometheus HTTP service
-      discovery format.
+  - The name of each metric, in the form `infrahub_<kind>_info`.
+  - The labels of each metric: `id`, `hfid`, and the attributes and relationships that the
+    configuration includes.
+  - The path of each endpoint: `/` for health, the metrics path, and `/sd/<query name>`.
+  - The JSON format of a service discovery response, which is the Prometheus HTTP service
+    discovery format.
 - A change that renames or removes a metric, a label or an endpoint, or that changes the value
   of a label for the same data, is a breaking change. It MUST be stated in the pull request and
   in the release notes, and the documentation MUST describe how to adapt.
@@ -177,10 +177,10 @@ project. Where it conflicts with another document in the repository, the constit
   version number.
 - **Versioning:** The constitution has its own semantic version, separate from the version of
   the `infrahub-exporter` package.
-    - **MAJOR:** a principle is removed or redefined.
-    - **MINOR:** a principle is added, or guidance is extended in a way that changes what is
-      required.
-    - **PATCH:** wording is clarified without a change in what is required.
+  - **MAJOR:** a principle is removed or redefined.
+  - **MINOR:** a principle is added, or guidance is extended in a way that changes what is
+    required.
+  - **PATCH:** wording is clarified without a change in what is required.
 - **Day-to-day guidance:** `AGENTS.md` holds the commands and conventions for daily work, and
   `dev/` holds the developer documentation. These documents implement the principles above.
 - **Terms:** `GLOSSARY.md` at the root of the repository defines the terms used here, such as
