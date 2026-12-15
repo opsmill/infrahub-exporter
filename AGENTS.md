@@ -33,14 +33,15 @@ In short:
 
 ## Development commands
 
-The project uses [uv](https://docs.astral.sh/uv/) for dependencies and environments.
+The project uses [uv](https://docs.astral.sh/uv/) for dependencies and environments. Use uv in
+every command, script and instruction, including the documentation. Do not use pip or Poetry.
 
 ```bash
 # Install the dependencies for development
 uv sync --group dev
 
 # Run the exporter
-uv run python -m infrahub_exporter.main --config examples/config.yml
+uv run infrahub-exporter --config examples/config.yml
 
 # Format the code
 uv run ruff format .
@@ -141,6 +142,13 @@ commands and the installed versions.
   with `/speckit-checkpoint-commit`.
 - Do not edit files under `.specify/` or `.agents/skills/speckit-*` by hand. Upgrade them with
   the `specify` command-line tool.
+
+## Releases
+
+Publishing a GitHub release runs `.github/workflows/release.yml`. It checks that the release
+tag is `v` followed by the version in `pyproject.toml`, uploads the package to PyPI with Trusted
+Publishing, and attaches the wheel and the source distribution to the release. Change the
+version in `pyproject.toml` in a pull request before you publish the release.
 
 ## Git and pull requests
 

@@ -29,9 +29,12 @@ dependencies = [
     "uvicorn>=0.35.0",
 ]
 
+[project.scripts]
+infrahub-exporter = "infrahub_exporter.main:run"
+
 [project.urls]
 Homepage = "https://opsmill.com"
-Repository = "https://github.com/opsmill/infrahub"
+Repository = "https://github.com/opsmill/infrahub-exporter"
 Documentation = "https://docs.infrahub.app/integrations/exporter/"
 
 [dependency-groups]

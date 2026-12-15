@@ -1,0 +1,129 @@
+---
+# yamllint disable rule:truthy rule:line-length
+name: New Release
+
+# Publishing a GitHub release builds the package, uploads it to PyPI and attaches the wheel and
+# the source distribution to the release. The release tag must be `v` followed by the version in
+# pyproject.toml.
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.9.18"
+
+jobs:
+  check_release:
+    name: Check the release tag against the project version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Read the project version
+        id: release
+        run: |
+          VERSION=$(uv version --short)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          IS_PRERELEASE=$(uv run --no-project --with packaging python -c "from packaging.version import Version; v = Version('$VERSION'); print(int(v.is_prerelease or v.is_devrelease))")
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: The release tag must match the project version
+        if: github.event.release.tag_name != format('v{0}', steps.release.outputs.version)
+        run: |
+          echo "The release tag ${{ github.event.release.tag_name }} does not match the version in pyproject.toml (v${{ steps.release.outputs.version }})."
+          exit 1
+
+      - name: A pre-release needs a pre-release version
+        if: github.event.release.prerelease == true && steps.release.outputs.is_prerelease == 0
+        run: |
+          echo "Cannot pre-release a final version (${{ steps.release.outputs.version }})."
+          exit 1
+
+      - name: A final release needs a final version
+        if: github.event.release.prerelease == false && steps.release.outputs.is_prerelease == 1
+        run: |
+          echo "Cannot release a pre-release or development version (${{ steps.release.outputs.version }}) as a final release."
+          exit 1
+
+  build:
+    name: Build the package
+    runs-on: ubuntu-latest
+    needs: check_release
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Build package
+        run: uv build
+
+      - name: Show output
+        run: ls -la dist/
+
+      - name: Store the distribution files
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish_pypi:
+    # Trusted Publishing: PyPI accepts the OIDC token of this job, so no API token is stored.
+    # PyPI does not support Trusted Publishing from a reusable workflow, so this job stays here.
+    name: Publish to PyPI
+    runs-on: ubuntu-latest
+    needs: build
+    environment:
+      name: pypi
+      url: https://pypi.org/project/infrahub-exporter/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the distribution files
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Publish to PyPI
+        run: uv publish --trusted-publishing always dist/*
+
+  attach_assets:
+    name: Attach the distribution files to the release
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - name: Download the distribution files
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Upload to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber --repo "${{ github.repository }}"
