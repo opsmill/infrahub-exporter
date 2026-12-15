@@ -38,6 +38,7 @@ exceptions:
   - GraphQLQuery
   - include_in_menu & menu_placement
   - Helm
+  - PyPI
   - High Availability
   - Human Friendly Identifier
   - Infrahub

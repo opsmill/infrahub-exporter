@@ -191,6 +191,7 @@ upserting
 uuid
 UUID
 UUIDs
+uv
 validators
 Version Control
 Vite

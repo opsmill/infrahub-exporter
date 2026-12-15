@@ -5,7 +5,7 @@ This prototype generates one Prometheus HTTP service discovery document in Infra
 1. Load `schema.yml` into Infrahub. Create `ExporterTarget` nodes with `name` and `address` values; `address` includes the scrape port, for example `192.0.2.10:9100`.
 2. Create one `ExporterDiscovery` named `prometheus` and add the target nodes to its `devices` relationship. Create a `CoreStandardGroup` named `exporter-prometheus-sd` containing **only** that discovery node.
 3. Commit `.infrahub.yml`, `queries/`, and `transforms/` at the root of a Git repository and connect it to Infrahub. The artifact definition imports from that repository and generates one artifact for the group's single member.
-   Check the saved query with `infrahubctl graphql query-report exporter_prometheus_sd --online`; it should report `Targets unique nodes: true`. The exporter's environment installs the `infrahubctl` command without the `ctl` extra it needs to run; install it with `pip install 'infrahub-sdk[ctl]'`.
+   Check the saved query with `uv run --with 'infrahub-sdk[ctl]' infrahubctl graphql query-report exporter_prometheus_sd --online`; it should report `Targets unique nodes: true`. The exporter's environment installs the `infrahubctl` command without the `ctl` extra it needs to run, so `--with` adds that extra for this one command.
 4. Find the artifact ID by querying `CoreArtifact` with `object__ids: ["<discovery-node-id>"]`. Use the artifact ID in Prometheus:
 
 ```yaml

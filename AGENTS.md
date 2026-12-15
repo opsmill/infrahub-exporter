@@ -33,7 +33,8 @@ In short:
 
 ## Development commands
 
-The project uses [uv](https://docs.astral.sh/uv/) for dependencies and environments.
+The project uses [uv](https://docs.astral.sh/uv/) for dependencies and environments. Use uv in
+every command, script and instruction, including the documentation. Do not use pip or Poetry.
 
 ```bash
 # Install the dependencies for development
