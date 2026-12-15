@@ -1,0 +1,39 @@
+---
+version: "1.0"
+nodes:
+  - name: Discovery
+    namespace: Exporter
+    label: Prometheus Discovery
+    inherit_from:
+      - CoreArtifactTarget
+    default_filter: name__value
+    display_labels:
+      - name__value
+    human_friendly_id:
+      - name__value
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+    relationships:
+      - name: devices
+        peer: ExporterTarget
+        kind: Attribute
+        cardinality: many
+        optional: true
+
+  - name: Target
+    namespace: Exporter
+    label: Prometheus Target
+    default_filter: name__value
+    display_labels:
+      - name__value
+    human_friendly_id:
+      - name__value
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+      - name: address
+        kind: Text
+        unique: true

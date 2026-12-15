@@ -1,10 +1,10 @@
+import asyncio
 import logging
 import time
 from pathlib import Path
 from typing import Any
 
 from infrahub_sdk import InfrahubClient
-from infrahub_sdk.exceptions import GraphQLError
 from pydantic import BaseModel
 
 from .config import ServiceDiscoveryQuery
@@ -12,59 +12,105 @@ from .config import ServiceDiscoveryQuery
 logger = logging.getLogger(name="infrahub-sidecar")
 
 
+class TargetsUnavailable(Exception):
+    """A discovery query has failed and has no last good target groups to serve."""
+
+    def __init__(self, query_name: str) -> None:
+        super().__init__(f"No target groups available for discovery query '{query_name}'")
+        self.query_name = query_name
+
+
 class CachedTargets(BaseModel):
-    """Cache entry holding timestamp and list of target groups."""
+    """Last good target groups of a discovery query and when they were fetched."""
 
     timestamp: float
+    """Monotonic time of the refresh, used for the refresh interval."""
+    fetched_at: float
+    """Unix time of the refresh, used for reporting."""
     targets: list[dict[str, Any]]
 
 
 class ServiceDiscoveryManager:
-    """Handles GraphQL queries for Prometheus service discovery with per-query TTL caching."""
+    """Serves Prometheus target groups for discovery queries.
+
+    Each discovery query is refreshed at most once per refresh interval, and
+    simultaneous requests share one refresh. When a refresh fails, the last
+    good target groups are served with no age limit; when none exist,
+    `get_targets` raises `TargetsUnavailable`. Failures are not cached, so the
+    next request tries Infrahub again.
+    """
 
     def __init__(self, client: InfrahubClient):
         self.client = client
         self._cache: dict[str, CachedTargets] = {}
+        self._inflight: dict[str, asyncio.Task[list[dict[str, Any]]]] = {}
+
+    def last_refresh_success(self, query_name: str) -> float | None:
+        """Unix time of the last successful refresh of a discovery query, or None."""
+        cached = self._cache.get(query_name)
+        return cached.fetched_at if cached else None
 
     async def get_targets(self, query: ServiceDiscoveryQuery) -> list[dict[str, Any]]:
-        """Return cached targets or fetch fresh if TTL expired."""
-        now = time.monotonic()
-        targets = []
-        if query.name:
-            cached = self._cache.get(query.name)
+        """Return the target groups for a discovery query.
 
-            if cached and (now - cached.timestamp) < query.refresh_interval_seconds:
-                logger.debug(f"Returning cached SD for '{query.name}'")
-                return cached.targets
+        Raises `TargetsUnavailable` when the refresh fails and no earlier
+        refresh of this query succeeded.
+        """
+        if not query.name:
+            return []
+        name = query.name
 
+        cached = self._cache.get(name)
+        if cached and time.monotonic() - cached.timestamp < query.refresh_interval_seconds:
+            logger.debug(f"Returning cached SD for '{name}'")
+            return cached.targets
+
+        task = self._inflight.get(name)
+        if task is None:
+            task = asyncio.ensure_future(self._refresh(query))
+            self._inflight[name] = task
+            task.add_done_callback(lambda done: self._forget_inflight(name, done))
+        # Shield the shared refresh so a cancelled caller does not cancel it
+        # for the other callers waiting on it.
+        return await asyncio.shield(task)
+
+    def _forget_inflight(self, name: str, done: "asyncio.Task[list[dict[str, Any]]]") -> None:
+        if self._inflight.get(name) is done:
+            del self._inflight[name]
+        if not done.cancelled():
+            # Mark the exception as retrieved when every caller was cancelled.
+            done.exception()
+
+    async def _refresh(self, query: ServiceDiscoveryQuery) -> list[dict[str, Any]]:
+        """Fetch fresh target groups, or fall back to the last good ones."""
+        name = query.name or ""
+        try:
             targets = await self._fetch_and_transform(query)
-            self._cache[query.name] = CachedTargets(timestamp=now, targets=targets)
+        except Exception as exc:
+            last_good = self._cache.get(name)
+            if last_good is None:
+                logger.error(f"SD '{name}' refresh failed and no earlier refresh succeeded: {exc}")
+                raise TargetsUnavailable(name) from exc
+            age = time.monotonic() - last_good.timestamp
+            logger.warning(f"SD '{name}' refresh failed, serving last good target groups from {age:.0f}s ago: {exc}")
+            return last_good.targets
+
+        self._cache[name] = CachedTargets(timestamp=time.monotonic(), fetched_at=time.time(), targets=targets)
         return targets
 
     async def _fetch_and_transform(self, query: ServiceDiscoveryQuery) -> list[dict[str, Any]]:
-        """Load GQL file, execute, and format response for Prometheus."""
+        """Load GQL file, execute, and format response for Prometheus.
+
+        Raises on any failure: unreadable query file, GraphQL error, or a
+        response that cannot be turned into target groups.
+        """
         path = Path(query.file_path)
         if not path.is_absolute():
             path = Path.cwd() / query.file_path
 
-        try:
-            content = path.read_text(encoding="utf-8")
-        except Exception as e:
-            logger.error(f"Cannot read query file {path}: {e}")
-            return []
+        content = path.read_text(encoding="utf-8")
+        raw = await self.client.execute_graphql(query=content)
 
-        try:
-            resp = await self.client.execute_graphql(
-                query=content,
-            )
-        except GraphQLError as e:
-            logger.error(f"GraphQL errors in '{query.name}': {e}")
-            return []
-        except Exception as e:
-            logger.error(f"GraphQL execution failed for '{query.name}': {e}")
-            return []
-
-        raw = resp
         targets: list[dict[str, Any]] = []
         for kind_name, data_block in raw.items():
             edges = data_block.get("edges") if isinstance(data_block, dict) else None
@@ -115,7 +161,7 @@ class ServiceDiscoveryManager:
                     for item in arr:
                         if isinstance(item, (str, int, float, bool)):
                             values.append(str(item))
-                        elif isinstance(item, dict) and "value" in item:
+                        elif isinstance(item, dict) and item.get("value") is not None:
                             values.append(str(item["value"]))
                 return ",".join(values) if values else None
 
@@ -132,7 +178,9 @@ class ServiceDiscoveryManager:
 
         # Final extraction
         if isinstance(current, dict):
-            return str(current.get("value", "")) if "value" in current else None
+            # An attribute without a value is missing, not the string "None".
+            value = current.get("value")
+            return str(value) if value is not None else None
         if isinstance(current, (str, int, float, bool)):
             return str(current)
         return None

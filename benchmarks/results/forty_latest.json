@@ -1,0 +1,402 @@
+[
+  {
+    "variant": "baseline",
+    "sdk_version": "1.17.0",
+    "scalar": {
+      "samples": [
+        {
+          "elapsed_ms": 46.871,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 45.335
+        },
+        {
+          "elapsed_ms": 45.939,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 44.42
+        },
+        {
+          "elapsed_ms": 44.453,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 42.935
+        },
+        {
+          "elapsed_ms": 61.74,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 46.463
+        },
+        {
+          "elapsed_ms": 47.149,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 45.62
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "85d27a67714beef9e7536bd6ef5ed38d76fe1ee2bf5f4ef31a951369dbde324b"
+    },
+    "related": {
+      "samples": [
+        {
+          "elapsed_ms": 487.494,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 479.144
+        },
+        {
+          "elapsed_ms": 500.015,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 491.381
+        },
+        {
+          "elapsed_ms": 840.844,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 832.244
+        },
+        {
+          "elapsed_ms": 603.353,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 594.948
+        },
+        {
+          "elapsed_ms": 547.618,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 538.531
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "d40526b1b69245eb472be76129ac852191183bfb48cbb58ee58b33750277e187"
+    },
+    "discovery": {
+      "samples": [
+        {
+          "elapsed_ms": 93.407,
+          "calls": 16,
+          "response_bytes": 79856,
+          "network_ms": 1116.027
+        },
+        {
+          "elapsed_ms": 97.644,
+          "calls": 16,
+          "response_bytes": 79856,
+          "network_ms": 1206.13
+        },
+        {
+          "elapsed_ms": 96.288,
+          "calls": 16,
+          "response_bytes": 79856,
+          "network_ms": 1072.123
+        }
+      ],
+      "targets": 40,
+      "targets_digest": "8d905815a6aa983716d410b56c7bd79b4a9ffceecb7f068325d3f6d261f945ec"
+    }
+  },
+  {
+    "variant": "current",
+    "sdk_version": "1.24.0",
+    "scalar": {
+      "samples": [
+        {
+          "elapsed_ms": 29.34,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 28.26
+        },
+        {
+          "elapsed_ms": 23.774,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 22.636
+        },
+        {
+          "elapsed_ms": 24.985,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 23.958
+        },
+        {
+          "elapsed_ms": 25.846,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 24.785
+        },
+        {
+          "elapsed_ms": 24.678,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 23.204
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "85d27a67714beef9e7536bd6ef5ed38d76fe1ee2bf5f4ef31a951369dbde324b"
+    },
+    "related": {
+      "samples": [
+        {
+          "elapsed_ms": 30.476,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 29.376
+        },
+        {
+          "elapsed_ms": 29.208,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 28.161
+        },
+        {
+          "elapsed_ms": 28.355,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 26.826
+        },
+        {
+          "elapsed_ms": 28.159,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 27.053
+        },
+        {
+          "elapsed_ms": 31.851,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 30.735
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "d40526b1b69245eb472be76129ac852191183bfb48cbb58ee58b33750277e187"
+    },
+    "discovery": {
+      "samples": [
+        {
+          "elapsed_ms": 19.534,
+          "calls": 1,
+          "response_bytes": 4991,
+          "network_ms": 19.022
+        },
+        {
+          "elapsed_ms": 18.208,
+          "calls": 1,
+          "response_bytes": 4991,
+          "network_ms": 17.7
+        },
+        {
+          "elapsed_ms": 20.341,
+          "calls": 1,
+          "response_bytes": 4991,
+          "network_ms": 19.843
+        }
+      ],
+      "targets": 40,
+      "targets_digest": "8d905815a6aa983716d410b56c7bd79b4a9ffceecb7f068325d3f6d261f945ec"
+    }
+  },
+  {
+    "variant": "current",
+    "sdk_version": "1.24.0",
+    "scalar": {
+      "samples": [
+        {
+          "elapsed_ms": 22.28,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 21.221
+        },
+        {
+          "elapsed_ms": 20.963,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 19.937
+        },
+        {
+          "elapsed_ms": 19.954,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 18.995
+        },
+        {
+          "elapsed_ms": 20.881,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 19.834
+        },
+        {
+          "elapsed_ms": 26.035,
+          "calls": 1,
+          "response_bytes": 7451,
+          "network_ms": 24.565
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "85d27a67714beef9e7536bd6ef5ed38d76fe1ee2bf5f4ef31a951369dbde324b"
+    },
+    "related": {
+      "samples": [
+        {
+          "elapsed_ms": 25.975,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 24.875
+        },
+        {
+          "elapsed_ms": 27.837,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 26.755
+        },
+        {
+          "elapsed_ms": 29.745,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 28.183
+        },
+        {
+          "elapsed_ms": 29.551,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 28.417
+        },
+        {
+          "elapsed_ms": 27.356,
+          "calls": 1,
+          "response_bytes": 13131,
+          "network_ms": 26.257
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "d40526b1b69245eb472be76129ac852191183bfb48cbb58ee58b33750277e187"
+    },
+    "discovery": {
+      "samples": [
+        {
+          "elapsed_ms": 19.07,
+          "calls": 1,
+          "response_bytes": 4991,
+          "network_ms": 18.537
+        },
+        {
+          "elapsed_ms": 18.428,
+          "calls": 1,
+          "response_bytes": 4991,
+          "network_ms": 17.87
+        },
+        {
+          "elapsed_ms": 19.88,
+          "calls": 1,
+          "response_bytes": 4991,
+          "network_ms": 19.405
+        }
+      ],
+      "targets": 40,
+      "targets_digest": "8d905815a6aa983716d410b56c7bd79b4a9ffceecb7f068325d3f6d261f945ec"
+    }
+  },
+  {
+    "variant": "baseline",
+    "sdk_version": "1.17.0",
+    "scalar": {
+      "samples": [
+        {
+          "elapsed_ms": 37.005,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 34.98
+        },
+        {
+          "elapsed_ms": 39.662,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 38.134
+        },
+        {
+          "elapsed_ms": 39.301,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 37.742
+        },
+        {
+          "elapsed_ms": 38.971,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 37.44
+        },
+        {
+          "elapsed_ms": 40.601,
+          "calls": 1,
+          "response_bytes": 36882,
+          "network_ms": 38.81
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "85d27a67714beef9e7536bd6ef5ed38d76fe1ee2bf5f4ef31a951369dbde324b"
+    },
+    "related": {
+      "samples": [
+        {
+          "elapsed_ms": 416.616,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 408.863
+        },
+        {
+          "elapsed_ms": 418.518,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 399.892
+        },
+        {
+          "elapsed_ms": 423.737,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 415.456
+        },
+        {
+          "elapsed_ms": 412.755,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 404.872
+        },
+        {
+          "elapsed_ms": 387.47,
+          "calls": 41,
+          "response_bytes": 46602,
+          "network_ms": 379.966
+        }
+      ],
+      "nodes": 40,
+      "labels_digest": "d40526b1b69245eb472be76129ac852191183bfb48cbb58ee58b33750277e187"
+    },
+    "discovery": {
+      "samples": [
+        {
+          "elapsed_ms": 71.308,
+          "calls": 16,
+          "response_bytes": 79856,
+          "network_ms": 776.938
+        },
+        {
+          "elapsed_ms": 65.293,
+          "calls": 16,
+          "response_bytes": 79856,
+          "network_ms": 834.185
+        },
+        {
+          "elapsed_ms": 94.497,
+          "calls": 16,
+          "response_bytes": 79856,
+          "network_ms": 1111.918
+        }
+      ],
+      "targets": 40,
+      "targets_digest": "8d905815a6aa983716d410b56c7bd79b4a9ffceecb7f068325d3f6d261f945ec"
+    }
+  }
+]

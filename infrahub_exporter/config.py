@@ -2,7 +2,7 @@ import os
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -20,6 +20,21 @@ class MetricsConfig(BaseModel):
 
     kind: list[MetricsKind] = Field(default_factory=list)
 
+    @field_validator("kind")
+    @classmethod
+    def _one_entry_per_kind(cls, kinds: list[MetricsKind]) -> list[MetricsKind]:
+        # Each kind produces one info metric, so a second entry for the same
+        # kind would overwrite the first one's values.
+        seen: set[str] = set()
+        duplicates: list[str] = []
+        for entry in kinds:
+            if entry.kind in seen and entry.kind not in duplicates:
+                duplicates.append(entry.kind)
+            seen.add(entry.kind)
+        if duplicates:
+            raise ValueError(f"each kind may appear only once in metrics.kind; duplicated: {', '.join(duplicates)}")
+        return kinds
+
 
 # --- Infrahub Configuration ---
 class InfrahubConfig(BaseModel):
@@ -31,11 +46,36 @@ class InfrahubConfig(BaseModel):
 
 
 # --- Exporters Configuration ---
+_FASTAPI_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+"""Paths of the API documentation routes that FastAPI adds by default."""
+
+
 class PrometheusConfig(BaseModel):
     """Configuration for Prometheus exporter."""
 
     enabled: bool = Field(default=False, description="Enable Prometheus metrics endpoint")
     metrics_path: str = Field(default="/metrics", description="HTTP path for metrics exposure")
+    exporter_metrics: bool = Field(
+        default=False,
+        description=(
+            "Export the time of the last successful poll of each kind and of the "
+            "last successful refresh of each discovery query"
+        ),
+    )
+
+    @field_validator("metrics_path")
+    @classmethod
+    def _metrics_path_is_free(cls, path: str) -> str:
+        # The health check owns "/" and service discovery owns "/sd/".
+        if not path.startswith("/"):
+            raise ValueError(f"metrics_path must start with '/': {path!r}")
+        if path == "/" or path == "/sd" or path.startswith("/sd/"):
+            raise ValueError(f"metrics_path {path!r} is used by the health check or by service discovery")
+        # FastAPI registers these routes before the metrics endpoint, so they
+        # would answer instead of it.
+        if path in _FASTAPI_PATHS:
+            raise ValueError(f"metrics_path {path!r} is used by the API documentation of the HTTP server")
+        return path
 
 
 class OTLPConfig(BaseModel):
@@ -72,6 +112,25 @@ class ServiceDiscoveryConfig(BaseModel):
 
     enabled: bool = Field(default=False)
     queries: list[ServiceDiscoveryQuery] = Field(default_factory=list)
+
+    @field_validator("queries")
+    @classmethod
+    def _one_query_per_name(cls, queries: list[ServiceDiscoveryQuery]) -> list[ServiceDiscoveryQuery]:
+        # The name, taken from the query file name, sets the /sd/<name> path
+        # and the cache entry, so a second query with the same name would
+        # never be served.
+        seen: set[str | None] = set()
+        duplicates: list[str] = []
+        for query in queries:
+            if query.name in seen and str(query.name) not in duplicates:
+                duplicates.append(str(query.name))
+            seen.add(query.name)
+        if duplicates:
+            raise ValueError(
+                "each query file name may appear only once in "
+                f"service_discovery.queries; duplicated: {', '.join(duplicates)}"
+            )
+        return queries
 
 
 # --- Sidecar Settings ---

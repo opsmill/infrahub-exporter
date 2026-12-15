@@ -1,0 +1,20 @@
+---
+queries:
+  - name: exporter_prometheus_sd
+    file_path: queries/prometheus_sd.gql
+
+python_transforms:
+  - name: exporter_prometheus_sd
+    class_name: PrometheusServiceDiscovery
+    file_path: transforms/prometheus_sd.py
+    watch:
+      files: []
+
+artifact_definitions:
+  - name: Exporter Prometheus SD
+    artifact_name: prometheus-targets
+    parameters:
+      name: name__value
+    content_type: application/json
+    targets: exporter-prometheus-sd
+    transformation: exporter_prometheus_sd
