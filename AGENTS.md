@@ -143,6 +143,13 @@ commands and the installed versions.
 - Do not edit files under `.specify/` or `.agents/skills/speckit-*` by hand. Upgrade them with
   the `specify` command-line tool.
 
+## Releases
+
+Publishing a GitHub release runs `.github/workflows/release.yml`. It checks that the release
+tag is `v` followed by the version in `pyproject.toml`, uploads the package to PyPI with Trusted
+Publishing, and attaches the wheel and the source distribution to the release. Change the
+version in `pyproject.toml` in a pull request before you publish the release.
+
 ## Git and pull requests
 
 - Do not force-push a shared branch.
