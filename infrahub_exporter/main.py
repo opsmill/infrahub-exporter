@@ -22,7 +22,11 @@ from prometheus_client.registry import Collector
 
 from .config import ServiceDiscoveryQuery, SidecarSettings
 from .metrics_exporter import MetricsExporter
-from .service_discovery import ServiceDiscoveryManager, TargetsUnavailable
+from .service_discovery import (
+    QueryFileError,
+    ServiceDiscoveryManager,
+    TargetsUnavailable,
+)
 
 # Setup root logger
 logger = logging.getLogger("infrahub-sidecar")
@@ -68,8 +72,6 @@ class _StatusCollector(Collector):
                 labels=["query"],
             )
             for query in self.app.settings.service_discovery.queries:
-                if not query.name:
-                    continue
                 refreshed_at = self.app.sd_manager.last_refresh_success(query.name)
                 if refreshed_at is not None:
                     sd.add_metric([query.name], refreshed_at)
@@ -81,16 +83,19 @@ class ExporterApp:
 
     Built from the settings and an Infrahub client. It owns the Prometheus
     registry that the metrics endpoint reads, so two instances do not share
-    state.
+    state. Raises `QueryFileError` when no discovery query file can be read.
     """
 
-    def __init__(self, settings: SidecarSettings, client: InfrahubClient):
+    def __init__(self, settings: SidecarSettings, client: InfrahubClient) -> None:
         self.settings = settings
         self.registry = _new_registry()
         self.metrics = MetricsExporter(client=client, settings=settings)
         if settings.exporters.prometheus.enabled:
             self.metrics.register_prometheus(self.registry)
-        self.sd_manager = ServiceDiscoveryManager(client) if settings.service_discovery.enabled else None
+        self.sd_manager: ServiceDiscoveryManager | None = None
+        if settings.service_discovery.enabled:
+            self.sd_manager = ServiceDiscoveryManager(client)
+            self.sd_manager.load(settings.service_discovery.queries)
         prometheus = settings.exporters.prometheus
         if prometheus.enabled and prometheus.exporter_metrics:
             self.registry.register(_StatusCollector(self))
@@ -208,6 +213,10 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
 
     def request_stop(signum: int, frame: FrameType | None) -> None:
+        # The handler stays installed after the event loop closes, while the
+        # process exits; a signal then has nothing left to stop.
+        if loop.is_closed():
+            return
         logger.info(f"{signal.Signals(signum).name} received, shutting down")
         loop.call_soon_threadsafe(stop.set)
 
@@ -216,7 +225,11 @@ async def main() -> None:
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, request_stop)
 
-    app = ExporterApp(settings=cfg, client=client)
+    try:
+        app = ExporterApp(settings=cfg, client=client)
+    except QueryFileError as e:
+        logger.error(str(e))
+        sys.exit(1)
     await app.run(stop)
 
 

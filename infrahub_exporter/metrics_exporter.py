@@ -8,7 +8,6 @@ from infrahub_sdk import InfrahubClient
 from infrahub_sdk.exceptions import FieldNotFoundError, SchemaNotFoundError
 from infrahub_sdk.node.related_node import RelatedNode, RelatedNodeBase
 from infrahub_sdk.node.relationship import RelationshipManager
-from opentelemetry import metrics as otel_metrics
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.metrics import CallbackOptions, Observation
 from opentelemetry.sdk.metrics import MeterProvider
@@ -184,6 +183,7 @@ class MetricsExporter:
         self._rows: dict[str, list[LabelRow]] = {}
         self._last_success: dict[str, float] = {}
         self._poll_task: asyncio.Task | None = None
+        self._otlp_provider: MeterProvider | None = None
 
     def label_rows(self, kind: str) -> list[LabelRow] | None:
         """Return the last good label rows of a kind, or None before its first poll."""
@@ -205,10 +205,10 @@ class MetricsExporter:
         try:
             rows = await self._poller.poll(kp)
         except SchemaNotFoundError:
-            # The kind exports no rows, but the poll does not count as a
-            # success, so the status gauge shows that the kind is not read.
+            # A failed poll, like any other: the kind keeps its last good rows,
+            # which a schema change in progress must not erase, and the status
+            # gauge shows that the kind is not read.
             logger.error(f"Schema not found for kind '{kp.kind}'")
-            self._rows[kp.kind] = []
             return
         except Exception as exc:
             logger.error(f"Error fetching items for kind '{kp.kind}': {exc}")
@@ -231,9 +231,12 @@ class MetricsExporter:
             timeout=otlp_cfg.timeout_seconds,
         )
         reader = PeriodicExportingMetricReader(exporter)
+        # Use this provider, not the process-wide one: the process-wide provider
+        # can be set only once, so a second exporter would add its gauges to
+        # the first exporter's provider and endpoint.
         provider = MeterProvider(metric_readers=[reader])
-        otel_metrics.set_meter_provider(provider)
-        meter = otel_metrics.get_meter(__name__)
+        self._otlp_provider = provider
+        meter = provider.get_meter(__name__)
 
         for kp in self.settings.metrics.kind:
             callback = _OtlpCallback(self, kp)

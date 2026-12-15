@@ -52,6 +52,8 @@ Each kind can appear only once under `metrics.kind`, because each kind produces 
 
 Earlier versions exported an empty label value for an attribute whose value is `false` or `0`, and for `display_label`. The exporter now exports the value, for example `False`, `0` or the display label of the node. If an alert rule or a dashboard selects one of these labels by its empty value, update it to select the exported value.
 
+Earlier versions built the `hfid` label of a node, and the label of a relationship, from the nodes that the exporter had already read. When a human-friendly ID includes a value of a related node, for example the name of the device of an interface, the `hfid` label was empty, and a relationship label held the ID of the peer, unless the exporter had also read that related node. The exporter now uses the human-friendly ID that Infrahub stores. If an alert rule or a dashboard selects one of these labels by its earlier value, update it to select the human-friendly ID.
+
 These metrics will be available to all configured exporters.
 You can choose one or more exporters:
 
@@ -75,11 +77,11 @@ When the Infrahub server does not respond, the exporter keeps exporting the last
 - `infrahub_exporter_poll_last_success_timestamp_seconds`, with a `kind` label: the Unix time of the last successful poll of each kind.
 - `infrahub_exporter_sd_last_success_timestamp_seconds`, with a `query` label: the Unix time of the last successful refresh of each service discovery query. The exporter refreshes a query only when Prometheus requests its endpoint.
 
-A gauge has no value for a kind or query until its first successful poll or refresh. A poll of a kind whose schema does not exist in Infrahub, for example a misspelled kind, is not a successful poll: the exporter logs an error, exports no metric for the kind, and does not update its gauge. An alert rule can compare a gauge with `time()`, for example `time() - infrahub_exporter_poll_last_success_timestamp_seconds > 600`.
+A gauge has no value for a kind or query until its first successful poll or refresh. A poll of a kind whose schema does not exist in Infrahub is a failed poll, like a poll that Infrahub does not answer: the exporter logs an error, keeps exporting the values of the last successful poll, and does not update the gauge. A misspelled kind therefore exports no metric and has no gauge value. Earlier versions removed the metrics of the kind when its schema was not found, for example during a schema change. An alert rule can compare a gauge with `time()`, for example `time() - infrahub_exporter_poll_last_success_timestamp_seconds > 600`.
 
 The metrics endpoint also exports the process and Python runtime metrics of the exporter. It responds even when `enabled` is `false`, but then it exports only those runtime metrics.
 
-Earlier versions ignored `metrics_path` and always used `/metrics`. If your configuration sets `metrics_path`, the endpoint moves to that path: update the scrape configuration of Prometheus, or remove `metrics_path` to keep `/metrics`. The exporter does not start when `metrics_path` does not start with `/`, or when it is `/` or under `/sd/`, because those paths belong to the health check and to service discovery. It also does not start when `metrics_path` is `/docs`, `/docs/oauth2-redirect`, `/redoc` or `/openapi.json`, because the HTTP server serves its API documentation at those paths.
+Earlier versions ignored `metrics_path` and always used `/metrics`. If your configuration sets `metrics_path`, the endpoint moves to that path: update the scrape configuration of Prometheus, or remove `metrics_path` to keep `/metrics`. The exporter does not start when `metrics_path` does not start with `/`, or when it is `/` or under `/sd/`, because those paths belong to the health check and to service discovery. It also does not start when `metrics_path` is `/docs`, `/docs/oauth2-redirect`, `/redoc` or `/openapi.json`, because the HTTP server serves its API documentation at those paths. The exporter does not start either when `metrics_path` contains `?`, `#`, `{`, `}` or a control character: Prometheus could not request such a path, or the endpoint would answer for other paths, such as those of service discovery.
 
 And in your Prometheus :
 
@@ -112,9 +114,7 @@ Define your queries and how to map fields into target labels:
 service_discovery:
   enabled: true
   queries:
-    - name: "devices"
-      file_path: "./queries/devices.gql"
-      endpoint_path: "devices"
+    - file_path: "./queries/devices.gql"
       refresh_interval_seconds: 60
       target_field: "primary_address.node.address.ip"
       label_mappings:
@@ -122,11 +122,43 @@ service_discovery:
         "location": "site.node.name.value"
         "role": "role.value"
         "platform": "platform.node.name.value"
+        "tags": "tags[]"
 ```
 
-The exporter takes the name of each query from its file name without the extension: `./queries/devices.gql` gives the endpoint `/sd/devices`. The exporter does not start when two queries have the same file name, for example `site-a/devices.gql` and `site-b/devices.gql`, and the error names the duplicated name. Earlier versions started, but served only the first of the two queries.
+### Keys of a discovery query
 
-When `target_field` or a label mapping ends at an attribute that has no value, the exporter treats the value as missing: it leaves out the node when the target has no value, and leaves out the label when a label has no value. Earlier versions used the text `None` as the value.
+- `file_path` (required): the file that holds the GraphQL query. A relative path is relative to the directory that the exporter runs in. The exporter reads the file when it starts, and again at a refresh when the modification time or the size of the file changed, so an edit takes effect without a restart.
+- `target_field` (required): the [field path](#field-paths) of the target address in each node.
+- `port_field`: the field path of a port. When the node has a value for it, the target is `<address>:<port>`.
+- `label_mappings`: the labels of each target group, as label name and field path.
+- `refresh_interval_seconds`: the minimum time between two refreshes of the query, 60 by default.
+- `name`: the name of the query, which sets its endpoint `/sd/<name>` and the `query` label of the status gauge. By default, the exporter takes the file name up to its first dot: `./queries/devices.gql` gives `devices`.
+
+When a name contains other characters than letters, digits, `-` and `_`, for example `my devices`, the exporter serves it and logs a warning: Prometheus must request the endpoint URL-encoded, such as `/sd/my%20devices`.
+
+When a query has a key that is not in this list, for example a misspelled key, the exporter ignores the key and logs a warning that names it. Earlier versions of this guide showed `endpoint_path`, which never had an effect: the exporter logs a warning for it too. Remove it, and set `name` to change the endpoint.
+
+When the query file of a query cannot be read at startup, but the file of another query can, the exporter starts and logs an error that names the file. The endpoint of that query answers HTTP 503 until a refresh can read the file, so Prometheus keeps its current targets. Earlier versions answered HTTP 200 with an empty list, so Prometheus removed the targets of that job. Fix the path in `file_path`, or remove the query.
+
+The exporter also does not start when:
+
+- no query file can be read, for example because the only query has a wrong `file_path`. A file that is not UTF-8 text counts as unreadable. The error names each file.
+- the name of a query cannot be an endpoint path: it is empty, for example for the file `.devices.gql`, or it contains `/`, `?`, `#`, `{`, `}` or a control character. Set `name` for that query.
+- two queries have the same name, for example `site-a/devices.gql` and `site-b/devices.gql` without `name`. The error names the duplicated name. Set `name` on one of the two queries.
+
+Earlier versions ignored `name` and always used the file name. If your configuration sets a `name` that differs from the file name, the endpoint of the query moves to `/sd/<name>`, and the `query` label of `infrahub_exporter_sd_last_success_timestamp_seconds` changes with it. Update the `http_sd_configs` URL of Prometheus and any alert rule on that label, or remove `name` to keep the endpoint.
+
+### Field paths
+
+A field path selects a value in each node of the query response. Its parts are separated by dots, and the exporter reads them in order:
+
+- A part reads the field of that name. When the current value is a relationship with a `node`, the part is read from that node, so `site.name.value` and `site.node.name.value` select the same value.
+- When the path ends at an attribute, such as `role`, the exporter uses its `value`.
+- A part that ends with `[]` reads every item and joins the values with commas. On a relationship with `edges`, it reads the `name.value` of each peer. On a list, it reads each item, or the `value` of each item. This part ends the path: the exporter ignores any part after it and logs a warning at startup.
+
+The exporter does not start when a field path has an empty part, such as `a..b`, or a part that contains `[` or `]` other than a final `[]`.
+
+When `target_field` or a label mapping ends at an attribute that has no value, or reads through a relationship that has no peer, the exporter treats the value as missing: it leaves out the node when the target has no value, and leaves out the label when a label has no value. Earlier versions used the text `None` as the value.
 
 This section ensures Prometheus can automatically discover and scrape dynamic targets managed by Infrahub.
 To integrate it with your monitoring stack, add this section in your Prometheus configuration:
@@ -141,9 +173,9 @@ scrape_configs:
 
 ### When Infrahub is unavailable
 
-The exporter refreshes each query at most once per `refresh_interval_seconds`. A refresh fails when the query file cannot be read, when the GraphQL query returns an error, or when an error occurs while the exporter builds targets from the response. When a refresh fails, the exporter does the following:
+The exporter refreshes each query at most once per `refresh_interval_seconds`. A refresh fails when the GraphQL query returns an error, when a top-level field of the response has no `edges` list, or when an error occurs while the exporter builds targets from the response. When the query file changed but cannot be read, for example because it was removed, the refresh uses the version of the file read before and the exporter logs a warning. When a refresh fails, the exporter does the following:
 
 - If an earlier refresh of the query succeeded, it returns the targets from that refresh with HTTP 200 and logs a warning that states their age. It keeps doing so until a refresh succeeds.
 - If no refresh of the query has succeeded since the exporter started, it returns HTTP 503. According to the [Prometheus HTTP SD documentation](https://prometheus.io/docs/prometheus/latest/http_sd/), Prometheus keeps its current targets list when an error occurs while it fetches an updated list.
 
-The exporter does not cache a failed refresh, so the next request from Prometheus queries Infrahub again. A query that matches no nodes is a successful refresh and returns an empty list.
+The exporter does not cache a failed refresh, so the next request from Prometheus queries Infrahub again. A query that matches no nodes is a successful refresh and returns an empty list. Earlier versions also returned an empty list, with HTTP 200, when a top-level field of the response had no `edges` list, so Prometheus removed the targets of the job. Such a query now fails at each refresh: give each top-level field of the query an `edges` list, or remove the field.

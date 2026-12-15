@@ -95,3 +95,27 @@ class SignalTests(unittest.TestCase):
         returncode, output = self.run_until_signal(signal.SIGINT)
         self.assertEqual(returncode, 0, output)
         self.assertIn("Server stopped", output)
+
+
+class StartupTests(unittest.TestCase):
+    def test_unreadable_query_file_stops_the_exporter(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "config.yml"
+            config.write_text(
+                "infrahub:\n"
+                "  address: http://127.0.0.1:9\n"
+                "  token: placeholder\n"
+                "service_discovery:\n"
+                "  enabled: true\n"
+                "  queries:\n"
+                f"    - file_path: {directory}/missing.gql\n"
+                "      target_field: address\n"
+            )
+            result = subprocess.run(
+                [sys.executable, "-m", "infrahub_exporter.main", "-c", str(config)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Cannot read any discovery query file", result.stdout)

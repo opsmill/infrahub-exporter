@@ -1,4 +1,5 @@
 import asyncio
+import os
 import tempfile
 import time
 import unittest
@@ -10,6 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
+from infrahub_exporter import service_discovery
 from infrahub_exporter.config import (
     InfrahubConfig,
     ServiceDiscoveryConfig,
@@ -18,6 +20,7 @@ from infrahub_exporter.config import (
 )
 from infrahub_exporter.main import ExporterApp
 from infrahub_exporter.service_discovery import (
+    QueryFileError,
     ServiceDiscoveryManager,
     TargetsUnavailable,
 )
@@ -215,6 +218,24 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.clock.now += 3600
             self.assertEqual(await manager.get_targets(query), first)
 
+    async def test_response_without_edges_keeps_last_good_target_groups(
+        self,
+    ) -> None:
+        with discovery_query() as query:
+            manager, _ = self.manager(devices_response("192.0.2.1"), {"InfraDevice": {"count": 0}})
+            first = await manager.get_targets(query)
+
+            self.clock.now += 3600
+            self.assertEqual(await manager.get_targets(query), first)
+
+    async def test_response_without_edges_before_any_success_is_unavailable(
+        self,
+    ) -> None:
+        with discovery_query() as query:
+            manager, _ = self.manager({"InfraDevice": {"count": 0}})
+            with self.assertRaises(TargetsUnavailable):
+                await manager.get_targets(query)
+
     async def test_zero_matching_nodes_is_a_success(self) -> None:
         with discovery_query(refresh_interval_seconds=60) as query:
             manager, client = self.manager(devices_response("192.0.2.1"), devices_response())
@@ -225,6 +246,260 @@ class ServiceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             # The empty result is cached like any success.
             self.assertEqual(await manager.get_targets(query), [])
             self.assertEqual(client.execute_graphql.await_count, 2)
+
+
+class QueryFileTests(unittest.IsolatedAsyncioTestCase):
+    """When the exporter reads the query file of a discovery query."""
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = patch(
+            "infrahub_exporter.service_discovery.time",
+            Mock(monotonic=self.clock, time=time.time),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "devices.gql"
+        self.path.write_text(QUERY)
+        self.query = ServiceDiscoveryQuery(file_path=str(self.path), target_field="address.value")
+        self.client = Mock()
+        self.client.execute_graphql = AsyncMock(return_value=devices_response("10.0.0.1"))
+        self.manager = ServiceDiscoveryManager(client=self.client)
+
+    async def refresh(self) -> str:
+        """Refresh the query and return the query text sent to Infrahub."""
+        self.client.execute_graphql.reset_mock()
+        self.clock.now += self.query.refresh_interval_seconds
+        await self.manager.get_targets(self.query)
+        return str(self.client.execute_graphql.await_args.kwargs["query"])
+
+    def rewrite(self, text: str, keep_version: bool = False) -> None:
+        stat = self.path.stat()
+        self.path.write_text(text)
+        if keep_version:
+            os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        else:
+            os.utime(self.path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+
+    def test_unreadable_file_of_the_only_query_raises_query_file_error(self) -> None:
+        self.path.unlink()
+        with self.assertRaises(QueryFileError) as ctx:
+            self.manager.load([self.query])
+        self.assertIn(str(self.path), str(ctx.exception))
+
+    def test_no_readable_file_among_several_queries_raises(self) -> None:
+        self.path.unlink()
+        other = ServiceDiscoveryQuery(file_path=str(self.path.with_name("sites.gql")), target_field="id")
+        with self.assertRaises(QueryFileError) as ctx:
+            self.manager.load([self.query, other])
+        self.assertEqual(len(ctx.exception.errors), 2)
+
+    async def test_unreadable_file_among_several_queries_is_unavailable(
+        self,
+    ) -> None:
+        missing = ServiceDiscoveryQuery(
+            file_path=str(self.path.with_name("sites.gql")),
+            target_field="address.value",
+        )
+        with self.assertLogs("infrahub-sidecar", "ERROR") as logs:
+            self.manager.load([self.query, missing])
+        self.assertIn("sites.gql", logs.output[0])
+        self.assertIn("HTTP 503", logs.output[0])
+
+        self.assertEqual(await self.manager.get_targets(self.query), target_groups("10.0.0.1"))
+        with self.assertRaises(TargetsUnavailable):
+            await self.manager.get_targets(missing)
+
+        # Once the file exists, the next refresh reads it.
+        Path(missing.file_path).write_text(QUERY)
+        self.assertEqual(await self.manager.get_targets(missing), target_groups("10.0.0.1"))
+
+    def test_file_that_is_not_utf8_at_startup_raises_query_file_error(self) -> None:
+        self.path.write_bytes(b"query \xff")
+        with self.assertRaises(QueryFileError):
+            self.manager.load([self.query])
+
+    async def test_changed_file_that_is_not_utf8_keeps_the_version_read_before(
+        self,
+    ) -> None:
+        self.manager.load([self.query])
+        self.path.write_bytes(b"query \xff" + b" " * len(QUERY))
+        with self.assertLogs("infrahub-sidecar", "WARNING") as logs:
+            self.assertEqual(await self.refresh(), QUERY)
+        self.assertIn("using the version read before", logs.output[0])
+
+    async def test_unchanged_file_is_not_read_again(self) -> None:
+        self.manager.load([self.query])
+        # Same size and modification time: the file counts as unchanged.
+        self.rewrite(QUERY.replace("Devices", "Changed"), keep_version=True)
+        self.assertEqual(await self.refresh(), QUERY)
+
+    async def test_changed_file_is_read_at_the_next_refresh(self) -> None:
+        self.manager.load([self.query])
+        self.rewrite("query Other { InfraDevice { edges { node { id } } } }")
+        with self.assertLogs("infrahub-sidecar", "INFO") as logs:
+            text = await self.refresh()
+        self.assertIn("query Other", text)
+        self.assertTrue(any("reloaded" in line for line in logs.output))
+
+    async def test_removed_file_keeps_the_version_read_before(self) -> None:
+        self.manager.load([self.query])
+        self.path.unlink()
+        with self.assertLogs("infrahub-sidecar", "WARNING") as logs:
+            self.assertEqual(await self.refresh(), QUERY)
+        self.assertIn("using the version read before", logs.output[0])
+
+
+def meta(i: int, kind: str = "InfraDevice") -> dict[str, str]:
+    return {"__meta_infrahub_id": f"device-{i}", "__meta_infrahub_kind": kind}
+
+
+class TargetGroupConversionTests(unittest.IsolatedAsyncioTestCase):
+    """How a GraphQL response becomes target groups, path by path."""
+
+    async def convert(self, response: dict[str, Any], **query_fields: Any) -> list[dict[str, Any]]:
+        query = ServiceDiscoveryQuery(file_path="devices.gql", **query_fields)
+        return service_discovery.target_groups(response, query)
+
+    @staticmethod
+    def devices(*nodes: dict[str, Any]) -> dict[str, Any]:
+        return {"InfraDevice": {"edges": [{"node": node} for node in nodes]}}
+
+    async def test_port_field_is_appended_to_the_target(self) -> None:
+        targets = await self.convert(
+            self.devices(
+                {"id": "device-0", "address": {"value": "10.0.0.1"}, "port": 9100},
+                {"id": "device-1", "address": {"value": "10.0.0.2"}},
+            ),
+            target_field="address.value",
+            port_field="port",
+        )
+        self.assertEqual(
+            targets,
+            [
+                {"targets": ["10.0.0.1:9100"], "labels": meta(0)},
+                {"targets": ["10.0.0.2"], "labels": meta(1)},
+            ],
+        )
+
+    async def test_node_without_target_is_left_out(self) -> None:
+        targets = await self.convert(
+            self.devices({"id": "device-0"}, {"id": "device-1", "address": "x"}),
+            target_field="address",
+        )
+        self.assertEqual(targets, [{"targets": ["x"], "labels": meta(1)}])
+
+    async def test_relationship_node_is_unwrapped_implicitly(self) -> None:
+        site = {"node": {"name": {"value": "paris"}}}
+        targets = await self.convert(
+            self.devices({"id": "device-0", "address": "x", "site": site}),
+            target_field="address",
+            label_mappings={"short": "site.name.value", "long": "site.node.name"},
+        )
+        self.assertEqual(targets[0]["labels"], {"short": "paris", "long": "paris", **meta(0)})
+
+    async def test_relationship_without_peer_gives_no_label(self) -> None:
+        targets = await self.convert(
+            self.devices(
+                {"id": "device-0", "address": "x", "site": {"node": None}},
+                {"id": "device-1", "address": "y", "site": {"node": {"name": "lyon"}}},
+            ),
+            target_field="address",
+            label_mappings={"short": "site.name", "tags": "site.tags[]"},
+        )
+        self.assertEqual(
+            targets,
+            [
+                {"targets": ["x"], "labels": meta(0)},
+                {"targets": ["y"], "labels": {"short": "lyon", **meta(1)}},
+            ],
+        )
+
+    async def test_brackets_read_from_the_relationship_node(self) -> None:
+        tags = {"edges": [{"node": {"name": {"value": "prod"}}}]}
+        device = {"node": {"tags": tags}}
+        targets = await self.convert(
+            self.devices({"id": "device-0", "address": "x", "device": device}),
+            target_field="address",
+            label_mappings={"short": "device.tags[]", "long": "device.node.tags[]"},
+        )
+        self.assertEqual(targets[0]["labels"], {"short": "prod", "long": "prod", **meta(0)})
+
+    async def test_brackets_on_values_they_cannot_read_give_no_label(self) -> None:
+        peers = {"edges": [{"node": None}, {"node": {"name": None}}, "x"]}
+        targets = await self.convert(
+            self.devices({"id": "device-0", "address": "x", "ips": ["a"], "peers": peers}),
+            target_field="address",
+            label_mappings={"ips": "ips.x[]", "peers": "peers[]"},
+        )
+        self.assertEqual(targets, [{"targets": ["x"], "labels": meta(0)}])
+
+    async def test_node_without_value_is_left_out(self) -> None:
+        response = {"InfraDevice": {"edges": [{"node": None}]}}
+        targets = await self.convert(response, target_field="tags[]")
+        self.assertEqual(targets, [])
+
+    async def test_brackets_on_relationship_edges_read_peer_names(self) -> None:
+        tags = {
+            "edges": [
+                {"node": {"name": {"value": "prod"}, "description": {"value": "d"}}},
+                {"node": {"name": {"value": "edge"}}},
+            ]
+        }
+        targets = await self.convert(
+            self.devices({"id": "device-0", "address": "x", "tags": tags}),
+            target_field="address",
+            # A part after [] is ignored: both labels read the peer names.
+            label_mappings={"tags": "tags[]", "desc": "tags[].description.value"},
+        )
+        self.assertEqual(targets[0]["labels"], {"tags": "prod,edge", "desc": "prod,edge", **meta(0)})
+
+    async def test_brackets_on_a_list_read_items_or_their_values(self) -> None:
+        targets = await self.convert(
+            self.devices(
+                {
+                    "id": "device-0",
+                    "address": "x",
+                    "plain": ["a", 1, True],
+                    "attrs": [{"value": "b"}, {"other": "c"}],
+                    "none": [],
+                }
+            ),
+            target_field="address",
+            label_mappings={"plain": "plain[]", "attrs": "attrs[]", "none": "none[]"},
+        )
+        self.assertEqual(targets[0]["labels"], {"plain": "a,1,True", "attrs": "b", **meta(0)})
+
+    async def test_response_without_edges_list_is_rejected(self) -> None:
+        devices = {"edges": [{"node": {"id": "device-0", "address": "x"}}]}
+        for response in (
+            {},
+            {"count": 3, "InfraDevice": devices},
+            {"InfraSite": {"edges": None}, "InfraDevice": devices},
+            {"InfraDevice": {"count": 1}},
+        ):
+            with self.subTest(response=response), self.assertRaises(ValueError):
+                await self.convert(response, target_field="address")
+
+    async def test_empty_edges_list_gives_no_target_groups(self) -> None:
+        targets = await self.convert({"InfraDevice": {"edges": []}}, target_field="address")
+        self.assertEqual(targets, [])
+
+    async def test_every_block_with_edges_gives_target_groups(self) -> None:
+        response = {
+            "InfraDevice": {"edges": [{"node": {"id": "device-0", "address": "x"}}]},
+            "InfraCircuit": {"edges": [{"node": {"id": "device-1", "address": "y"}}]},
+        }
+        targets = await self.convert(response, target_field="address")
+        self.assertEqual(
+            targets,
+            [
+                {"targets": ["x"], "labels": meta(0)},
+                {"targets": ["y"], "labels": meta(1, "InfraCircuit")},
+            ],
+        )
 
 
 class ServiceDiscoveryRouteTests(unittest.IsolatedAsyncioTestCase):
