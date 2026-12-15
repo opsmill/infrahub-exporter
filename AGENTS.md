@@ -40,7 +40,7 @@ The project uses [uv](https://docs.astral.sh/uv/) for dependencies and environme
 uv sync --group dev
 
 # Run the exporter
-uv run python -m infrahub_exporter.main --config examples/config.yml
+uv run infrahub-exporter --config examples/config.yml
 
 # Format the code
 uv run ruff format .

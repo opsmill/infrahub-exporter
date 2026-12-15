@@ -220,9 +220,14 @@ async def main() -> None:
     await app.run(stop)
 
 
-if __name__ == "__main__":
+def run() -> None:
+    """Run the exporter. This is the `infrahub-exporter` console script."""
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
         # Ctrl+C before `main` installs its signal handlers.
         pass
+
+
+if __name__ == "__main__":
+    run()

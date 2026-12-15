@@ -58,7 +58,9 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SignalTests(unittest.TestCase):
-    def run_until_signal(self, signum: int) -> tuple[int, str]:
+    def run_until_signal(self, signum: int, command: list[str] | None = None) -> tuple[int, str]:
+        if command is None:
+            command = [sys.executable, "-m", "infrahub_exporter.main"]
         port = free_port()
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / "config.yml"
@@ -70,7 +72,7 @@ class SignalTests(unittest.TestCase):
                 f"listen_port: {port}\n"
             )
             process = subprocess.Popen(
-                [sys.executable, "-m", "infrahub_exporter.main", "-c", str(config)],
+                [*command, "-c", str(config)],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -93,5 +95,12 @@ class SignalTests(unittest.TestCase):
 
     def test_sigint_stops_cleanly(self) -> None:
         returncode, output = self.run_until_signal(signal.SIGINT)
+        self.assertEqual(returncode, 0, output)
+        self.assertIn("Server stopped", output)
+
+    def test_console_script_stops_cleanly(self) -> None:
+        script = Path(sys.executable).parent / "infrahub-exporter"
+        self.assertTrue(script.exists(), f"console script not installed at {script}")
+        returncode, output = self.run_until_signal(signal.SIGTERM, [str(script)])
         self.assertEqual(returncode, 0, output)
         self.assertIn("Server stopped", output)
